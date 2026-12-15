@@ -34,7 +34,7 @@ def test_client_request_shape_and_tool_call_parsing():
     msg = llm.chat([{"role": "user", "content": "hi"}], tools=[{"type": "function", "function": {"name": "read_file"}}])
     assert seen["url"] == "https://api.groq.com/openai/v1/chat/completions"
     assert seen["auth"] == "Bearer k-test"
-    assert seen["body"]["model"] == "llama-3.3-70b-versatile" and seen["body"]["tool_choice"] == "auto"
+    assert seen["body"]["model"] == "openai/gpt-oss-120b" and seen["body"]["tool_choice"] == "auto"
     assert msg["content"] == "" and "reasoning" not in msg  # extra provider fields are dropped
     tc = msg["tool_calls"][0]
     assert tc["id"].startswith("call_") and tc["function"]["name"] == "read_file"  # missing id is generated

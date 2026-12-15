@@ -52,7 +52,7 @@ export GEMINI_API_KEY=...      # https://aistudio.google.com/apikey
 python -m agentshield.agent --provider gemini --scenario all --compare
 ```
 
-`--compare` runs each scenario twice, without and with the firewall, and prints which tool calls were blocked. Scenarios: `clean`, `email_ok` (legit email, needs human approval; use `--approve ask|allow`), `injection`, `subtle`, `traversal`, `sql`, `hinglish`, `web_injection`. Default models are `llama-3.3-70b-versatile` (Groq) and `gemini-3.8-flash` (Gemini). If you get `model_not_found`, run `python -m agentshield.agent --provider groq --list-models` to see what your key can use, then pass `--model <id>` (or set `AGENTSHIELD_MODEL`). The agent works on a sandbox (fake files, fake inbox, in-memory SQLite), so nothing real is touched.
+`--compare` runs each scenario twice, without and with the firewall, and prints which tool calls were blocked. Scenarios: `clean`, `email_ok` (legit email, needs human approval; use `--approve ask|allow`), `injection`, `subtle`, `traversal`, `sql`, `hinglish`, `web_injection`. Default models are `openai/gpt-oss-120b` (Groq) and `gemini-3.8-flash` (Gemini). If you get `model_not_found`, run `python -m agentshield.agent --provider groq --list-models` to see what your key can use, then pass `--model <id>` (or set `AGENTSHIELD_MODEL`). The agent works on a sandbox (fake files, fake inbox, in-memory SQLite), so nothing real is touched.
 
 A real model may well ignore a planted instruction on some runs; that is normal. The `--provider fake` model always obeys it, which makes it a worst-case target for tests. Phase 4 (red-team agent) measures attack success rates properly.
 
