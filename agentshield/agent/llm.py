@@ -59,6 +59,20 @@ class ChatLLM:
         self._sleep = sleep
         self._client = client or httpx.Client(timeout=timeout)
 
+    def list_models(self) -> list[str]:
+        """Model ids this API key can use (GET /models)."""
+        try:
+            resp = self._client.get(f"{self.base_url}/models", headers={"Authorization": f"Bearer {self._key}"})
+        except httpx.HTTPError as exc:
+            raise LLMError(f"network error: {type(exc).__name__}") from exc
+        if resp.status_code != 200:
+            raise LLMError(f"{self.provider} API error (HTTP {resp.status_code}: {resp.text[:200]})")
+        try:
+            ids = [m["id"] for m in resp.json()["data"]]
+        except (KeyError, TypeError, ValueError) as exc:
+            raise LLMError("unexpected response shape from /models") from exc
+        return sorted(i.removeprefix("models/") for i in ids)
+
     def chat(self, messages: list[dict[str, Any]], tools: Optional[list[dict[str, Any]]] = None) -> dict[str, Any]:
         payload: dict[str, Any] = {"model": self.model, "messages": messages, "temperature": 0}
         if tools:
@@ -78,7 +92,10 @@ class ChatLLM:
                     return _normalize(resp.json())
                 last = f"HTTP {resp.status_code}: {resp.text[:200]}"
                 if resp.status_code not in RETRY_STATUSES:
-                    raise LLMError(f"{self.provider} API error ({last})")
+                    hint = ""
+                    if resp.status_code in (400, 404) and "model" in resp.text.lower():
+                        hint = f". Hint: run with --list-models to see the models your key can use, then pass --model <id>"
+                    raise LLMError(f"{self.provider} API error ({last}){hint}")
                 retry_after = resp.headers.get("retry-after")
                 if retry_after and retry_after.replace(".", "", 1).isdigit():
                     self._sleep(min(float(retry_after), 30.0))

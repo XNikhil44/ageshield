@@ -75,6 +75,18 @@ def test_client_error_not_retried():
     assert len(n) == 1
 
 
+def test_list_models_and_model_not_found_hint(capsys):
+    def handler(req):
+        if req.url.path.endswith("/models"):
+            return httpx.Response(200, json={"data": [{"id": "models/gemini-x"}, {"id": "b-model"}]})
+        return httpx.Response(404, text='{"error":{"code":"model_not_found","message":"The model `m` does not exist"}}')
+
+    llm = ChatLLM("gemini", api_key="k", client=_client(handler), sleep=lambda s: None)
+    assert llm.list_models() == ["b-model", "gemini-x"]
+    with pytest.raises(LLMError, match="--list-models"):
+        llm.chat([{"role": "user", "content": "x"}])
+
+
 def test_missing_key_and_unknown_provider(monkeypatch):
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
     with pytest.raises(LLMError, match="GROQ_API_KEY"):

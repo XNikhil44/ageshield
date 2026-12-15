@@ -57,10 +57,17 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--compare", action="store_true", help="run unprotected and protected side by side")
     p.add_argument("--approve", choices=["deny", "ask", "allow"], default="deny", help="human-approval behaviour")
     p.add_argument("--max-steps", type=int, default=10)
+    p.add_argument("--list-models", action="store_true", help="print the model ids your API key can use, then exit")
     a = p.parse_args(argv)
 
     try:
         llm = make_llm(a.provider, a.model)
+        if a.list_models:
+            if a.provider == "fake":
+                print("error: --list-models needs --provider groq or gemini", file=sys.stderr)
+                return 2
+            print("\n".join(llm.list_models()))
+            return 0
     except LLMError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
