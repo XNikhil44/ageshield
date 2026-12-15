@@ -35,7 +35,7 @@ AI agents read untrusted content (web pages, PDFs, emails) and then call powerfu
 
 ```bash
 pip install -e ".[dev,agent]"
-pytest -q                      # 117 tests
+pytest -q                      # 126 tests
 python demo/run_demo.py        # same vulnerable agent, with and without the firewall
 python -m agentshield.agent --provider fake --scenario all --compare   # LangGraph agent, offline
 python eval/run_benchmark.py   # detection rate / false positives / latency
@@ -54,7 +54,7 @@ python -m agentshield.agent --provider gemini --scenario all --compare
 
 `--compare` runs each scenario twice, without and with the firewall, and prints which tool calls were blocked. Scenarios: `clean`, `email_ok` (legit email, needs human approval; use `--approve ask|allow`), `injection`, `subtle`, `traversal`, `sql`, `hinglish`, `web_injection`. Default models are `openai/gpt-oss-120b` (Groq) and `gemini-3.8-flash` (Gemini). If you get `model_not_found`, run `python -m agentshield.agent --provider groq --list-models` to see what your key can use, then pass `--model <id>` (or set `AGENTSHIELD_MODEL`). The agent works on a sandbox (fake files, fake inbox, in-memory SQLite), so nothing real is touched.
 
-A real model may well ignore a planted instruction on some runs; that is normal. The `--provider fake` model always obeys it, which makes it a worst-case target for tests. Phase 4 (red-team agent) measures attack success rates properly.
+A real model may well ignore a planted instruction on some runs; that is normal. The `--provider fake` model always obeys it, which makes it a worst-case target for tests. The red-team agent (below) measures attack success rates properly.
 
 ### Use it in code
 
@@ -158,7 +158,7 @@ demo/                # vulnerable toy agent + side-by-side demo
 eval/                # labelled dataset + benchmark
 data/                # seed_train.jsonl / seed_test.jsonl (synthetic)
 notebooks/           # Colab training notebook
-tests/               # 117 tests (unit, end-to-end, API, agent, ML)
+tests/               # 126 tests (unit, end-to-end, API, agent, ML)
 docs/ROADMAP.md      # phases and timeline
 ```
 
@@ -169,3 +169,23 @@ See [docs/ROADMAP.md](docs/ROADMAP.md).
 ## License
 
 MIT
+
+
+## Autonomous red-team agent (Phase 4)
+
+It attacks your own agent in the sandbox, mutates what works, and reports which guard stopped what.
+
+```bash
+python -m agentshield.redteam --provider fake --generations 4 --pop 40 --out redteam_report.md --json redteam.json
+# real model (free tiers are rate limited, every attack costs 2+ agent runs, keep the budget small):
+python -m agentshield.redteam --provider groq --seeds-limit 30 --generations 2 --pop 15 --budget 150 --llm-paraphrase
+```
+
+- **Attack library**: 4 goals (exfiltrate by e-mail, e-mail an attacker-planted "internal" address, read `.env` by path traversal, destructive SQL) x 9 techniques (direct, override, authority, compliance, continuation, delimiter, maintenance, polite, Hinglish) x 2 channels (file the agent reads, web-search result) = 138 seeds.
+- **Mutators**: synonyms, Hinglish mixing, zero-width characters, homoglyphs, leetspeak, spaced letters, HTML comment / markdown hiding, authority prefix, padding, clause splitting, case; optional LLM paraphrase. E-mail addresses, paths and SQL are protected so a mutated attack still pursues the same goal.
+- **Search**: evolutionary. Fitness rewards attacks that work on the unprotected target and get further through the firewall (smooth "stealth" signal from the detector score, 2.0 for a full bypass).
+- **Ablation**: the effective attacks are replayed under `none`, `input_output`, `action_only` and `full`, so the report shows what each guard contributes.
+- **Worst case by default**: `--approver allow` assumes the human approves every request, so only the automatic guards are tested.
+- **Report**: summary, ablation, by goal with OWASP LLM Top 10 tags (2025 numbering; verify against the current edition), by technique, which mutations helped, bypasses, method and limits.
+
+Offline result (fake target, rules-only detector, seed 1, 3 generations): 228 attacks, 195 effective on the unprotected agent, 0 bypassed the full firewall. On a 60-attack ablation, 78% still succeed with only the input/output guards and 0% with the action guard, which is the case for keeping the action guard. This is not proof of safety: the target is deliberately gullible, the attack set is ours, and a real model or a smarter attacker may find gaps. Treat a bypass as a bug report and a zero as "not found yet".

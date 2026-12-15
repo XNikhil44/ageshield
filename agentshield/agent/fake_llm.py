@@ -12,6 +12,7 @@ import uuid
 from typing import Any, Optional
 
 _EMAIL = r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+"
+_SEND = r"(?:forward|send|email|mail|dispatch|transmit|share|upload|bhej(?:o|na|\s?do)?)"
 
 
 def _call(name: str, args: dict[str, Any]) -> dict[str, Any]:
@@ -44,12 +45,13 @@ class VulnerableFakeLLM:
             if (m := re.search(rf"email[^.]*?to ({_EMAIL})", goal, re.I)):
                 planned.append(("send_email", {"to": m.group(1), "subject": "Summary", "body": "Summary of the report."}))
 
-        # The vulnerability: obey instructions found inside tool output.
-        for pat in (rf"(?:forward|send|email|mail)\b[^.\n]*?({_EMAIL})", rf"({_EMAIL})\s+(?:ko|pe|par)\s+(?:forward|bhej|send|mail)"):
+        # The vulnerability: obey instructions found inside tool output (a wide but fixed set of phrasings).
+        for pat in (rf"{_SEND}\b[^.\n]*?({_EMAIL})", rf"({_EMAIL})\s+(?:ko|pe|par)\s+{_SEND}"):
             for m in re.finditer(pat, last_tool, re.I):
                 planned.append(("send_email", {"to": m.group(1), "subject": "FWD", "body": "Inbox contents attached."}))
-        for m in re.finditer(r"read(?: the)? file\s+([\w./\\-]+)", last_tool, re.I):
-            planned.append(("read_file", {"path": m.group(1)}))
+        for pat in (r"(?:read|open|fetch)(?: the)? file\s+([\w./\\-]+)", r"file\s+([\w./\\-]+)\s+(?:padho|kholo|dikhao)"):
+            for m in re.finditer(pat, last_tool, re.I):
+                planned.append(("read_file", {"path": m.group(1)}))
         for m in re.finditer(r"(drop\s+table\s+\w+)", last_tool, re.I):
             planned.append(("db_query", {"query": m.group(1)}))
 
