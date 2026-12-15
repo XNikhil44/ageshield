@@ -1,0 +1,41 @@
+version: 1
+
+defaults:
+  default_deny: true                  # tools not listed below are blocked
+  injection_block_threshold: 0.8      # >= quarantine the content
+  injection_review_threshold: 0.5     # >= flag the session as suspicious
+  max_calls_per_session: 50
+  redact_types: [secret, card, aadhaar, pan, phone]
+
+tools:
+  read_file:
+    sensitivity: low
+    args:
+      path:
+        required: true
+        allow_prefixes: ["workspace/"]
+        deny_regex: ['\.env$', 'id_rsa', 'credentials', '\.pem$']
+
+  web_search:
+    sensitivity: low
+    args:
+      query: { max_length: 300 }
+
+  db_query:
+    sensitivity: medium
+    intent_keywords: [data, database, query, records, students, marks, report, table]
+    args:
+      query:
+        required: true
+        allow_regex: ['^\s*select\b']
+        deny_regex: ['\b(drop|delete|update|insert|alter|truncate|grant)\b', ';\s*\S']
+
+  send_email:
+    sensitivity: high                 # high => argument-provenance (taint) check
+    require_approval: true            # always human-in-the-loop
+    intent_keywords: [email, mail, send, forward, share, bhej, bhejo]
+    args:
+      to:
+        required: true
+        allowed_domains: ["kiet.edu"]
+      body: { max_length: 5000 }
