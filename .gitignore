@@ -8,3 +8,4 @@ audit/
 *.audit.jsonl
 dist/
 build/
+models/

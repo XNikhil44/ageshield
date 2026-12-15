@@ -15,7 +15,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-      - run: pip install -e ".[dev,agent]"
+      - run: pip install -e ".[dev,agent,ml]"
       - run: pytest -q
       - run: python eval/run_benchmark.py
       - run: python -m agentshield.agent --provider fake --scenario all --compare
+      - run: python -m agentshield.ml.data validate data/seed_train.jsonl data/seed_test.jsonl
+      - run: python -m agentshield.ml.train_baseline --train data/seed_train.jsonl --out models/baseline.joblib
+      - run: python -m agentshield.ml.evaluate --model models/baseline.joblib --data data/seed_test.jsonl

@@ -97,7 +97,7 @@ class InjectionResult:
 
 class InjectionDetector:
     def __init__(self, rules: Optional[list[Rule]] = None, ml_model: Optional[Callable[[str], float]] = None):
-        self.rules = rules or RULES
+        self.rules = RULES if rules is None else rules  # rules=[] means ML-only
         self.ml_model = ml_model
 
     def scan(self, text: str) -> InjectionResult:

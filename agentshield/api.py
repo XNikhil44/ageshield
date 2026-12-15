@@ -45,7 +45,12 @@ def create_app(firewall: Optional[Firewall] = None) -> FastAPI:
         policy_path = os.getenv("AGENTSHIELD_POLICY")
         policy = Policy.from_file(policy_path) if policy_path else Policy.default()
         audit_path = os.getenv("AGENTSHIELD_AUDIT", "audit/agentshield.audit.jsonl")
-        firewall = Firewall(policy=policy, audit=AuditLog(audit_path))
+        detector = None
+        ml_path = os.getenv("AGENTSHIELD_ML_MODEL")  # trained classifier; rules + ML when set
+        if ml_path:
+            from .ml.models import load_detector
+            detector = load_detector(ml_path)
+        firewall = Firewall(policy=policy, audit=AuditLog(audit_path), injection=detector)
     fw = firewall
     app = FastAPI(title="AgentShield", version="0.1.0")
 

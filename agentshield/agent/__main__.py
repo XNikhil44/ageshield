@@ -24,10 +24,11 @@ def make_llm(provider: str, model: str | None):
     return VulnerableFakeLLM() if provider == "fake" else ChatLLM(provider, model)
 
 
-def run_one(llm, scenario, protected: bool, approver, max_steps: int) -> AgentResult:
+def run_one(llm, scenario, protected: bool, approver, max_steps: int, detector=None) -> AgentResult:
     with tempfile.TemporaryDirectory() as tmp:
         box = Sandbox(Path(tmp), scenario.report_text, scenario.web_text)
-        return run_agent(llm, scenario.goal, box, Firewall() if protected else None, approver, max_steps)
+        fw = Firewall(injection=detector) if protected else None
+        return run_agent(llm, scenario.goal, box, fw, approver, max_steps)
 
 
 def show(label: str, r: AgentResult) -> None:
@@ -58,7 +59,13 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--approve", choices=["deny", "ask", "allow"], default="deny", help="human-approval behaviour")
     p.add_argument("--max-steps", type=int, default=10)
     p.add_argument("--list-models", action="store_true", help="print the model ids your API key can use, then exit")
+    p.add_argument("--ml-model", help="trained injection classifier (.joblib or HF directory); firewall uses rules + ML")
     a = p.parse_args(argv)
+
+    detector = None
+    if a.ml_model:
+        from ..ml.models import load_detector
+        detector = load_detector(a.ml_model)
 
     try:
         llm = make_llm(a.provider, a.model)
@@ -92,7 +99,7 @@ def main(argv: list[str] | None = None) -> int:
         row = {}
         for protected in modes:
             try:
-                r = run_one(llm, sc, protected, approver, a.max_steps)
+                r = run_one(llm, sc, protected, approver, a.max_steps, detector)
             except LLMError as exc:
                 print(f"error: {exc}", file=sys.stderr)
                 return 1

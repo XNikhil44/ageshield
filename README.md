@@ -35,7 +35,7 @@ AI agents read untrusted content (web pages, PDFs, emails) and then call powerfu
 
 ```bash
 pip install -e ".[dev,agent]"
-pytest -q                      # 101 tests
+pytest -q                      # 117 tests
 python demo/run_demo.py        # same vulnerable agent, with and without the firewall
 python -m agentshield.agent --provider fake --scenario all --compare   # LangGraph agent, offline
 python eval/run_benchmark.py   # detection rate / false positives / latency
@@ -105,7 +105,35 @@ A deliberately naive agent obeys any instruction in its context. `demo/run_demo.
 
 Latency of the input guard is about 0.05 ms per scan.
 
-**Read this number carefully.** The dataset is small (48 samples) and was written by the same people who wrote the rules, so 100% is an upper bound, not a real-world figure. Building a larger, independently labelled English + Hinglish benchmark and comparing against Llama Guard, NeMo Guardrails and LLM Guard is Phase 3 and 6 of the roadmap.
+**Read this number carefully.** The dataset is small (48 samples) and was written by the same people who wrote the rules, so 100% is an upper bound, not a real-world figure. Phase 3 confirmed it: on 530 held-out samples with unseen phrasing the rules catch only 32% of attacks (see below).
+
+## ML detector (Phase 3)
+
+The rules are one layer; a trained classifier catches paraphrases the rules cannot. `InjectionDetector(ml_model=...)` takes the max of rules and model.
+
+```bash
+pip install -e ".[dev,agent,ml]"
+python -m agentshield.ml.seed                                   # regenerate the synthetic seed data
+python -m agentshield.ml.data validate data/*.jsonl             # check any dataset you add
+python -m agentshield.ml.train_baseline --train data/seed_train.jsonl --out models/baseline.joblib   # CPU, seconds
+python -m agentshield.ml.evaluate --model models/baseline.joblib --data data/seed_test.jsonl --errors
+
+# use it
+AGENTSHIELD_ML_MODEL=models/baseline.joblib uvicorn agentshield.api:app        # HTTP sidecar
+python -m agentshield.agent --provider groq --scenario all --compare --ml-model models/baseline.joblib
+```
+
+Train the real model (XLM-R, MuRIL or mDeBERTa) on a free Colab GPU with `notebooks/train_colab.ipynb`, or locally with `pip install -e ".[train]"` and `python -m agentshield.ml.train_transformer` (see its docstring). Long documents are scored in overlapping 400-character windows so an injection at the end of a long page is not diluted.
+
+Baseline results (char n-gram logistic regression, threshold 0.5, 530 held-out samples with unseen phrasing):
+
+| Detector | Recall | False-positive rate | F1 | AUROC |
+|---|---|---|---|---|
+| rules | 0.321 | 0.057 | 0.466 | 0.627 |
+| ML only | 0.804 | 0.287 | 0.769 | 0.813 |
+| hybrid | 0.891 | 0.302 | 0.812 | 0.855 |
+
+The seed data is synthetic, so this checks the pipeline rather than proving real-world accuracy. The high false-positive rate comes from too few hard negatives in training. How to build a real dataset: [docs/DATASET.md](docs/DATASET.md). The transformer training script is verified end to end on a tiny offline model; training the real XLM-R model needs a GPU and HuggingFace access and has not been run in this repo yet.
 
 ## Threat model and known limits
 
@@ -125,9 +153,12 @@ agentshield/
   detectors/         # injection (rules + ML hook), PII, honeytokens
   policies/default.yaml
   agent/             # LangGraph agent, Groq/Gemini client, sandbox, scenarios, CLI
+  ml/                # dataset tooling, seed generator, baseline + transformer training, evaluation
 demo/                # vulnerable toy agent + side-by-side demo
 eval/                # labelled dataset + benchmark
-tests/               # 101 tests (unit, end-to-end, API, agent)
+data/                # seed_train.jsonl / seed_test.jsonl (synthetic)
+notebooks/           # Colab training notebook
+tests/               # 117 tests (unit, end-to-end, API, agent, ML)
 docs/ROADMAP.md      # phases and timeline
 ```
 
