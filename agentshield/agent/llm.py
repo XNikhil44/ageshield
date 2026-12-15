@@ -1,0 +1,106 @@
+"""Tiny OpenAI-compatible chat client with tool calling.
+
+Groq and Gemini both expose OpenAI-compatible `/chat/completions` endpoints,
+so one client covers both free tiers. API keys come from environment
+variables and are never logged or included in error messages.
+
+    export GROQ_API_KEY=...      # https://console.groq.com/keys
+    export GEMINI_API_KEY=...    # https://aistudio.google.com/apikey
+"""
+from __future__ import annotations
+
+import os
+import time
+import uuid
+from typing import Any, Callable, Optional
+
+import httpx
+
+PROVIDERS: dict[str, dict[str, str]] = {
+    "groq": {
+        "base_url": "https://api.groq.com/openai/v1",
+        "key_env": "GROQ_API_KEY",
+        "model": "llama-3.3-70b-versatile",
+    },
+    "gemini": {
+        "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+        "key_env": "GEMINI_API_KEY",
+        "model": "gemini-3.8-flash",
+    },
+}
+RETRY_STATUSES = {429, 500, 502, 503, 504}
+
+
+class LLMError(RuntimeError):
+    pass
+
+
+class ChatLLM:
+    def __init__(
+        self,
+        provider: str,
+        model: Optional[str] = None,
+        api_key: Optional[str] = None,
+        timeout: float = 60.0,
+        max_attempts: int = 4,
+        client: Optional[httpx.Client] = None,
+        sleep: Callable[[float], None] = time.sleep,
+    ):
+        if provider not in PROVIDERS:
+            raise LLMError(f"unknown provider '{provider}' (choose from {sorted(PROVIDERS)})")
+        cfg = PROVIDERS[provider]
+        self.provider = provider
+        self.model = model or os.getenv("AGENTSHIELD_MODEL") or cfg["model"]
+        self.base_url = cfg["base_url"].rstrip("/")
+        self._key = api_key or os.getenv(cfg["key_env"])
+        if not self._key:
+            raise LLMError(f"{cfg['key_env']} is not set. Create a free key and `export {cfg['key_env']}=...`")
+        self.max_attempts = max_attempts
+        self._sleep = sleep
+        self._client = client or httpx.Client(timeout=timeout)
+
+    def chat(self, messages: list[dict[str, Any]], tools: Optional[list[dict[str, Any]]] = None) -> dict[str, Any]:
+        payload: dict[str, Any] = {"model": self.model, "messages": messages, "temperature": 0}
+        if tools:
+            payload["tools"] = tools
+            payload["tool_choice"] = "auto"
+        headers = {"Authorization": f"Bearer {self._key}", "Content-Type": "application/json"}
+        url = f"{self.base_url}/chat/completions"
+
+        last = ""
+        for attempt in range(self.max_attempts):
+            try:
+                resp = self._client.post(url, json=payload, headers=headers)
+            except httpx.HTTPError as exc:
+                last = f"network error: {type(exc).__name__}"
+            else:
+                if resp.status_code == 200:
+                    return _normalize(resp.json())
+                last = f"HTTP {resp.status_code}: {resp.text[:200]}"
+                if resp.status_code not in RETRY_STATUSES:
+                    raise LLMError(f"{self.provider} API error ({last})")
+                retry_after = resp.headers.get("retry-after")
+                if retry_after and retry_after.replace(".", "", 1).isdigit():
+                    self._sleep(min(float(retry_after), 30.0))
+                    continue
+            self._sleep(min(2.0 ** attempt, 20.0))
+        raise LLMError(f"{self.provider} API failed after {self.max_attempts} attempts ({last})")
+
+
+def _normalize(data: dict[str, Any]) -> dict[str, Any]:
+    try:
+        msg = data["choices"][0]["message"]
+    except (KeyError, IndexError, TypeError) as exc:
+        raise LLMError("unexpected response shape from the API") from exc
+    out: dict[str, Any] = {"role": "assistant", "content": msg.get("content") or ""}
+    calls = []
+    for tc in msg.get("tool_calls") or []:
+        fn = tc.get("function") or {}
+        calls.append({
+            "id": tc.get("id") or f"call_{uuid.uuid4().hex[:8]}",  # some providers omit ids
+            "type": "function",
+            "function": {"name": fn.get("name", ""), "arguments": fn.get("arguments") or "{}"},
+        })
+    if calls:
+        out["tool_calls"] = calls
+    return out

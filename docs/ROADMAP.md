@@ -5,7 +5,7 @@ Estimate for a team of 1 to 2 students working part time next to classes: about 
 | Phase | Weeks | Deliverable | Status |
 |---|---|---|---|
 | 1. Firewall core | done | Input, action and output guards, policy engine, taint check, honeytokens, hash-chained audit log, HTTP API, 76 tests, demo, benchmark, CI, Dockerfile | Done |
-| 2. Real agent integration | 1-2 | LangGraph agent with a real LLM (email, files, web search, SQL tools) wrapped by the firewall; MCP proxy so any MCP server can sit behind it | Next |
+| 2. Real agent integration | 1-2 | LangGraph agent with a real LLM (Groq / Gemini free tiers; email, files, web search, SQL tools) wrapped by the firewall. MCP proxy so any MCP server can sit behind it is still open | Agent done (verified offline and with mocked HTTP; first live run needs your API key). MCP proxy next |
 | 3. ML injection classifier and dataset | 3-5 | 500 to 1000 labelled English and Hinglish samples; fine-tune DeBERTa or MuRIL; plug into `InjectionDetector(ml_model=...)`; LLM-based `IntentJudge` | |
 | 4. Autonomous red-team agent | 6-8 | Attacker agent with an attack library (injection, tool misuse, exfiltration), mutation loop on partial successes, report mapped to OWASP LLM Top 10 | |
 | 5. Governance dashboard | 9-11 | Next.js and Postgres: session traces, blocked actions, risk scores, approval queue, audit verification view | |

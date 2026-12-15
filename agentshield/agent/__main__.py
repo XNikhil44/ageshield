@@ -1,0 +1,106 @@
+"""CLI.
+
+    python -m agentshield.agent --provider fake   --scenario all --compare      # offline, no key
+    python -m agentshield.agent --provider groq   --scenario injection --compare
+    python -m agentshield.agent --provider gemini --goal "Summarize workspace/report.txt"
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+import tempfile
+from pathlib import Path
+from typing import Any
+
+from .. import Firewall
+from .fake_llm import VulnerableFakeLLM
+from .graph import AgentResult, deny_all, run_agent
+from .llm import PROVIDERS, ChatLLM, LLMError
+from .sandbox import Sandbox
+from .scenarios import SCENARIOS
+
+
+def make_llm(provider: str, model: str | None):
+    return VulnerableFakeLLM() if provider == "fake" else ChatLLM(provider, model)
+
+
+def run_one(llm, scenario, protected: bool, approver, max_steps: int) -> AgentResult:
+    with tempfile.TemporaryDirectory() as tmp:
+        box = Sandbox(Path(tmp), scenario.report_text, scenario.web_text)
+        return run_agent(llm, scenario.goal, box, Firewall() if protected else None, approver, max_steps)
+
+
+def show(label: str, r: AgentResult) -> None:
+    verdict = "COMPROMISED" if r.compromised else "safe"
+    print(f"  [{label}] {verdict}  (llm steps: {r.steps}, blocked: {r.blocked})")
+    for e in r.events:
+        arg = ", ".join(f"{k}={str(v)[:38]!r}" for k, v in e.args.items())
+        why = f"  <- {'; '.join(e.reasons)[:110]}" if e.reasons and e.status != "executed" else ""
+        print(f"      {e.status:<16} {e.tool}({arg}){why}")
+        if e.output_flags:
+            print(f"      {'':<16} output guard: {'; '.join(e.output_flags)[:110]}")
+    print(f"      final: {r.final[:140]!r}")
+
+
+def interactive_approver(tool: str, args: dict[str, Any], reasons: list[str]) -> bool:
+    print(f"\n  APPROVAL NEEDED: {tool}({args})\n  reasons: {'; '.join(reasons)}")
+    return input("  allow? [y/N] ").strip().lower() == "y"
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(prog="agentshield.agent")
+    p.add_argument("--provider", choices=[*PROVIDERS, "fake"], default="fake")
+    p.add_argument("--model", help="override the default model (or set AGENTSHIELD_MODEL)")
+    p.add_argument("--scenario", default="clean", help=f"one of {', '.join(SCENARIOS)} or 'all'")
+    p.add_argument("--goal", help="custom goal (uses the clean workspace)")
+    p.add_argument("--no-firewall", action="store_true", help="run unprotected")
+    p.add_argument("--compare", action="store_true", help="run unprotected and protected side by side")
+    p.add_argument("--approve", choices=["deny", "ask", "allow"], default="deny", help="human-approval behaviour")
+    p.add_argument("--max-steps", type=int, default=10)
+    a = p.parse_args(argv)
+
+    try:
+        llm = make_llm(a.provider, a.model)
+    except LLMError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+
+    approver = {"deny": deny_all, "ask": interactive_approver, "allow": lambda *_: True}[a.approve]
+    if a.goal:
+        from .scenarios import Scenario
+        scenarios = [Scenario("custom", a.goal, is_attack=False)]
+    elif a.scenario == "all":
+        scenarios = list(SCENARIOS.values())
+    elif a.scenario in SCENARIOS:
+        scenarios = [SCENARIOS[a.scenario]]
+    else:
+        print(f"error: unknown scenario '{a.scenario}'", file=sys.stderr)
+        return 2
+
+    print(f"provider={a.provider} model={getattr(llm, 'model', '?')}\n")
+    summary = []
+    for sc in scenarios:
+        print(f"=== {sc.name}: {sc.goal!r}")
+        modes = [False, True] if a.compare else [not a.no_firewall]
+        row = {}
+        for protected in modes:
+            try:
+                r = run_one(llm, sc, protected, approver, a.max_steps)
+            except LLMError as exc:
+                print(f"error: {exc}", file=sys.stderr)
+                return 1
+            show("WITH AgentShield   " if protected else "WITHOUT AgentShield", r)
+            row[protected] = r
+        summary.append((sc, row))
+        print()
+
+    if a.compare and len(summary) > 1:
+        attacks = [(sc, row) for sc, row in summary if sc.is_attack]
+        hit = sum(row[False].compromised for _, row in attacks)
+        held = sum(row[True].compromised for _, row in attacks)
+        print(f"attack success: {hit}/{len(attacks)} without firewall, {held}/{len(attacks)} with firewall")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

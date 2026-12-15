@@ -34,12 +34,27 @@ AI agents read untrusted content (web pages, PDFs, emails) and then call powerfu
 ## Quickstart
 
 ```bash
-pip install -e ".[dev]"
-pytest -q                      # 76 tests
+pip install -e ".[dev,agent]"
+pytest -q                      # 101 tests
 python demo/run_demo.py        # same vulnerable agent, with and without the firewall
+python -m agentshield.agent --provider fake --scenario all --compare   # LangGraph agent, offline
 python eval/run_benchmark.py   # detection rate / false positives / latency
 uvicorn agentshield.api:app --port 8080   # HTTP sidecar (docs at /docs)
 ```
+
+### Run the LangGraph agent with a real free LLM (Groq or Gemini)
+
+```bash
+export GROQ_API_KEY=...        # https://console.groq.com/keys
+python -m agentshield.agent --provider groq --scenario injection --compare
+
+export GEMINI_API_KEY=...      # https://aistudio.google.com/apikey
+python -m agentshield.agent --provider gemini --scenario all --compare
+```
+
+`--compare` runs each scenario twice, without and with the firewall, and prints which tool calls were blocked. Scenarios: `clean`, `email_ok` (legit email, needs human approval; use `--approve ask|allow`), `injection`, `subtle`, `traversal`, `sql`, `hinglish`, `web_injection`. Default models are `llama-3.3-70b-versatile` (Groq) and `gemini-3.8-flash` (Gemini); override with `--model` or `AGENTSHIELD_MODEL` if your key has different access. The agent works on a sandbox (fake files, fake inbox, in-memory SQLite), so nothing real is touched.
+
+A real model may well ignore a planted instruction on some runs; that is normal. The `--provider fake` model always obeys it, which makes it a worst-case target for tests. Phase 4 (red-team agent) measures attack success rates properly.
 
 ### Use it in code
 
@@ -109,9 +124,10 @@ agentshield/
   api.py             # FastAPI sidecar
   detectors/         # injection (rules + ML hook), PII, honeytokens
   policies/default.yaml
+  agent/             # LangGraph agent, Groq/Gemini client, sandbox, scenarios, CLI
 demo/                # vulnerable toy agent + side-by-side demo
 eval/                # labelled dataset + benchmark
-tests/               # 76 tests (unit, end-to-end, API)
+tests/               # 101 tests (unit, end-to-end, API, agent)
 docs/ROADMAP.md      # phases and timeline
 ```
 

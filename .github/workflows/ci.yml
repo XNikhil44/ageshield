@@ -15,6 +15,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-      - run: pip install -e ".[dev]"
+      - run: pip install -e ".[dev,agent]"
       - run: pytest -q
       - run: python eval/run_benchmark.py
+      - run: python -m agentshield.agent --provider fake --scenario all --compare
