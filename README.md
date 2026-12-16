@@ -206,3 +206,15 @@ uvicorn agentshield.api:app --port 8080
 - **Security**: all data routes need the token and the whole dashboard is disabled (HTTP 503) when no token is set. Audit text is attacker-influenced, so the page renders it with `textContent` only; this was checked in a browser with `<script>` and `<img onerror>` payloads. Run it behind HTTPS and do not expose it to the internet as is: the token is a single shared secret, there are no user accounts, and `/v1/*` (the agent-facing API) has no auth yet.
 
 To see agent runs in the dashboard, give the agent the sidecar's log file: `python -m agentshield.agent --provider fake --scenario all --compare --audit audit/agentshield.audit.jsonl`. The log may have several writers (sidecar, agents); each write re-reads the last hash so the chain stays valid.
+
+
+## Benchmark (Phase 6)
+
+```bash
+python -m agentshield.ml.benchmark --data data/seed_test.jsonl --out benchmark.md
+# with your trained model and an external baseline (Llama Prompt Guard 2 on Groq; needs GROQ_API_KEY):
+python -m agentshield.ml.benchmark --model models/xlmr-injection --data data/my_test.jsonl --groq-guard meta-llama/llama-prompt-guard-2-86m --limit 200 --out benchmark.md
+python -m agentshield.ml.benchmark --groq-guard meta-llama/llama-prompt-guard-2-86m --probe   # see the raw reply first
+```
+
+Reports recall and false-positive rate at the policy threshold with bootstrap 95% confidence intervals, AUROC, recall at a fixed 1% and 5% false-positive rate, and p50/p95 latency. The Groq-served baseline parser is **unverified** against the real reply format; run `--probe` first, and failed or unparseable calls are counted and shown in the table rather than hidden.
