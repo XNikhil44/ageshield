@@ -35,7 +35,7 @@ AI agents read untrusted content (web pages, PDFs, emails) and then call powerfu
 
 ```bash
 pip install -e ".[dev,agent]"
-pytest -q                      # 126 tests
+pytest -q                      # 134 tests
 python demo/run_demo.py        # same vulnerable agent, with and without the firewall
 python -m agentshield.agent --provider fake --scenario all --compare   # LangGraph agent, offline
 python eval/run_benchmark.py   # detection rate / false positives / latency
@@ -158,7 +158,7 @@ demo/                # vulnerable toy agent + side-by-side demo
 eval/                # labelled dataset + benchmark
 data/                # seed_train.jsonl / seed_test.jsonl (synthetic)
 notebooks/           # Colab training notebook
-tests/               # 126 tests (unit, end-to-end, API, agent, ML)
+tests/               # 134 tests (unit, end-to-end, API, agent, ML)
 docs/ROADMAP.md      # phases and timeline
 ```
 
@@ -189,3 +189,18 @@ python -m agentshield.redteam --provider groq --seeds-limit 30 --generations 2 -
 - **Report**: summary, ablation, by goal with OWASP LLM Top 10 tags (2025 numbering; verify against the current edition), by technique, which mutations helped, bypasses, method and limits.
 
 Offline result (fake target, rules-only detector, seed 1, 3 generations): 228 attacks, 195 effective on the unprotected agent, 0 bypassed the full firewall. On a 60-attack ablation, 78% still succeed with only the input/output guards and 0% with the action guard, which is the case for keeping the action guard. This is not proof of safety: the target is deliberately gullible, the attack set is ours, and a real model or a smarter attacker may find gaps. Treat a bypass as a bug report and a zero as "not found yet".
+
+
+## Governance dashboard (Phase 5)
+
+A read-only view of the audit log plus a human approval queue, served by the same sidecar.
+
+```bash
+export AGENTSHIELD_DASHBOARD_TOKEN="choose-a-long-random-string"     # PowerShell: $env:AGENTSHIELD_DASHBOARD_TOKEN="..."
+uvicorn agentshield.api:app --port 8080
+# open http://127.0.0.1:8080/dashboard and enter the token
+```
+
+- Shows decisions, sessions, block rate, decisions over time, top block reasons, per-tool verdicts, a per-session trace, and whether the audit hash chain is still intact.
+- **Approval queue**: an agent calls `POST /v1/approvals` (or `ApprovalQueue.as_approver(...)` in Python) and waits; a human clicks Approve or Deny. No answer before the timeout means deny. Every decision is written to the audit log.
+- **Security**: all data routes need the token and the whole dashboard is disabled (HTTP 503) when no token is set. Audit text is attacker-influenced, so the page renders it with `textContent` only; this was checked in a browser with `<script>` and `<img onerror>` payloads. Run it behind HTTPS and do not expose it to the internet as is: the token is a single shared secret, there are no user accounts, and `/v1/*` (the agent-facing API) has no auth yet.

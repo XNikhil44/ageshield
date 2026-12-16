@@ -21,7 +21,7 @@ train = ["scikit-learn>=1.3", "joblib>=1.3", "torch>=2.2", "transformers>=4.40"]
 include = ["agentshield*"]
 
 [tool.setuptools.package-data]
-agentshield = ["policies/*.yaml"]
+agentshield = ["policies/*.yaml", "dashboard/index.html"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

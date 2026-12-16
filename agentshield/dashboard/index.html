@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AgentShield dashboard</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--fg:#14171c;--mut:#667085;--line:#e4e7ec;--ok:#16a34a;--flag:#d97706;--appr:#7c3aed;--block:#dc2626;--acc:#2563eb}
+@media (prefers-color-scheme:dark){:root{--bg:#0e1116;--card:#161b22;--fg:#e6e9ee;--mut:#8b96a5;--line:#262d38;--ok:#4ade80;--flag:#fbbf24;--appr:#a78bfa;--block:#f87171;--acc:#60a5fa}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 system-ui,sans-serif}
+header{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:14px 16px;border-bottom:1px solid var(--line);background:var(--card)}
+h1{font-size:17px;margin:0;flex:1}h2{font-size:14px;margin:0 0 10px}
+main{max-width:1200px;margin:0 auto;padding:16px;display:grid;gap:16px}
+.grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;overflow:auto}
+.kpi{font-size:26px;font-weight:650}.lbl{color:var(--mut);font-size:12px}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--mut);font-weight:500;font-size:12px}tr.click{cursor:pointer}tr.click:hover{background:var(--bg)}
+.pill{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12px;border:1px solid currentColor}
+.ALLOW,.approved{color:var(--ok)}.FLAG{color:var(--flag)}.REQUIRE_APPROVAL,.pending{color:var(--appr)}.BLOCK,.denied,.expired{color:var(--block)}
+button{font:inherit;padding:5px 12px;border-radius:7px;border:1px solid var(--line);background:var(--card);color:var(--fg);cursor:pointer}
+button.go{border-color:var(--ok);color:var(--ok)}button.no{border-color:var(--block);color:var(--block)}
+input{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--fg)}
+.bar{height:10px;border-radius:5px;background:var(--line);overflow:hidden;display:flex}.bar i{display:block;height:100%}
+code{font-family:ui-monospace,monospace;font-size:12px;word-break:break-all}
+#msg{color:var(--block)}svg{width:100%;height:120px}
+</style>
+</head>
+<body>
+<header>
+  <h1>AgentShield governance</h1>
+  <span id="chain" class="pill">chain: ?</span>
+  <input id="tok" type="password" placeholder="dashboard token" size="18" autocomplete="off">
+  <button id="go">Connect</button>
+  <span id="msg"></span>
+</header>
+<main>
+  <div class="grid" id="kpis"></div>
+  <div class="card"><h2>Pending approvals</h2><table id="appr"></table></div>
+  <div class="grid">
+    <div class="card"><h2>Decisions over time</h2><svg id="chart" viewBox="0 0 400 120" preserveAspectRatio="none"></svg><div id="legend" class="lbl"></div></div>
+    <div class="card"><h2>Top reasons for blocks and approvals</h2><table id="reasons"></table></div>
+    <div class="card"><h2>Tool calls</h2><table id="tools"></table></div>
+  </div>
+  <div class="card"><h2>Sessions (click for trace)</h2><table id="sess"></table></div>
+  <div class="card" id="traceCard" hidden><h2 id="traceTitle">Trace</h2><table id="trace"></table></div>
+</main>
+<script>
+"use strict";
+// All data from the audit log is attacker-influenced text: it is only ever put into the page with textContent.
+const $ = id => document.getElementById(id);
+const COLORS = {ALLOW:"var(--ok)", FLAG:"var(--flag)", REQUIRE_APPROVAL:"var(--appr)", BLOCK:"var(--block)"};
+let token = ""; try { token = sessionStorage.getItem("as_token") || ""; } catch (e) {}
+$("tok").value = token;
+
+function el(tag, text, cls) { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; }
+function row(table, cells, head) {
+  const tr = el("tr");
+  for (const c of cells) { const td = el(head ? "th" : "td"); if (c instanceof Node) td.appendChild(c); else td.textContent = String(c ?? ""); tr.appendChild(td); }
+  table.appendChild(tr); return tr;
+}
+const pill = v => el("span", v, "pill " + v);
+const when = t => t ? new Date(t * 1000).toLocaleString() : "";
+const short = (s, n) => { s = String(s ?? ""); return s.length > n ? s.slice(0, n) + "..." : s; };
+
+async function api(path, opts = {}) {
+  const r = await fetch(path, {...opts, headers: {...(opts.headers || {}), Authorization: "Bearer " + token, "Content-Type": "application/json"}});
+  if (!r.ok) { let d = r.statusText; try { d = (await r.json()).detail || d; } catch (e) {} throw new Error(r.status + ": " + d); }
+  return r.json();
+}
+
+function kpi(label, value) { const c = el("div", undefined, "card"); c.append(el("div", value, "kpi"), el("div", label, "lbl")); return c; }
+
+function drawChart(timeline) {
+  const svg = $("chart"); svg.replaceChildren();
+  const keys = ["ALLOW", "FLAG", "REQUIRE_APPROVAL", "BLOCK"]; const NS = "http://www.w3.org/2000/svg";
+  if (!timeline.length) return;
+  const max = Math.max(1, ...timeline.map(p => keys.reduce((a, k) => a + (p[k] || 0), 0)));
+  const w = 400 / timeline.length;
+  timeline.forEach((p, i) => { let y = 120;
+    for (const k of keys) { const h = (p[k] || 0) / max * 110; if (!h) continue; y -= h;
+      const r = document.createElementNS(NS, "rect"); r.setAttribute("x", i * w + 1); r.setAttribute("y", y);
+      r.setAttribute("width", Math.max(1, w - 2)); r.setAttribute("height", h); r.setAttribute("fill", COLORS[k]);
+      const t = document.createElementNS(NS, "title"); t.textContent = `${when(p.t)}: ${k} ${p[k]}`; r.appendChild(t); svg.appendChild(r); } });
+  const lg = $("legend"); lg.replaceChildren();
+  for (const k of keys) { const s = el("span", k + "  ", k); s.style.marginRight = "10px"; lg.appendChild(s); }
+}
+
+async function openTrace(sid) {
+  const evs = await api("/dashboard/api/sessions/" + encodeURIComponent(sid));
+  $("traceCard").hidden = false; $("traceTitle").textContent = "Trace: " + sid;
+  const t = $("trace"); t.replaceChildren(); row(t, ["Time", "Kind", "Verdict", "Risk", "Tool / source", "Reasons"], true);
+  for (const e of evs) row(t, [when(e.ts), e.kind, e.verdict ? pill(String(e.verdict).toUpperCase()) : "", e.risk ?? "", e.tool || e.source || "", short((e.reasons || []).join("; ") || e.goal || e.preview, 160)]);
+  $("traceCard").scrollIntoView({behavior: "smooth"});
+}
+
+async function decide(id, approve) {
+  try { await api("/dashboard/api/approvals/" + id, {method: "POST", body: JSON.stringify({approve})}); } catch (e) { $("msg").textContent = e.message; }
+  refresh();
+}
+
+async function refresh() {
+  try {
+    const [s, ap, v] = await Promise.all([api("/dashboard/api/summary"), api("/dashboard/api/approvals"), api("/dashboard/api/verify")]);
+    $("msg").textContent = "";
+    const ch = $("chain"); ch.textContent = v.ok ? "audit chain: intact" : "audit chain: TAMPERED at line " + v.first_bad_line; ch.className = "pill " + (v.ok ? "ALLOW" : "BLOCK");
+    const k = $("kpis"); k.replaceChildren(kpi("Decisions", s.total_decisions), kpi("Sessions", s.sessions),
+      kpi("Blocked", (s.verdicts.BLOCK || 0) + "  (" + (s.block_rate * 100).toFixed(1) + "%)"), kpi("Awaiting or needing a human", (s.verdicts.REQUIRE_APPROVAL || 0)));
+    const t = $("appr"); t.replaceChildren(); row(t, ["Requested", "Session", "Tool", "Arguments", "Why", "Status", ""], true);
+    for (const a of ap) { const acts = el("span");
+      if (a.status === "pending") { const y = el("button", "Approve", "go"), n = el("button", "Deny", "no"); y.onclick = () => decide(a.id, true); n.onclick = () => decide(a.id, false); acts.append(y, " ", n); }
+      else acts.textContent = a.decided_by || "";
+      row(t, [when(a.created), short(a.session, 14), a.tool, el("code", short(JSON.stringify(a.args), 160)), short((a.reasons || []).join("; "), 120), pill(a.status), acts]); }
+    if (!ap.length) row(t, ["No requests yet."]);
+    drawChart(s.timeline);
+    const rs = $("reasons"); rs.replaceChildren(); for (const [r, n] of s.top_reasons) row(rs, [n, short(r, 110)]); if (!s.top_reasons.length) row(rs, ["Nothing blocked yet."]);
+    const tl = $("tools"); tl.replaceChildren(); row(tl, ["Tool", "Allow", "Flag", "Approval", "Block"], true);
+    for (const [name, c] of Object.entries(s.tools)) row(tl, [name, c.ALLOW || 0, c.FLAG || 0, c.REQUIRE_APPROVAL || 0, c.BLOCK || 0]);
+    const ss = $("sess"); ss.replaceChildren(); row(ss, ["Last event", "Session", "Goal", "Events", "Blocked", "Approvals", "Max risk"], true);
+    for (const x of s.session_table) { const tr = row(ss, [when(x.end), short(x.session, 14), short(x.goal, 70), x.events, x.blocked, x.approvals, x.max_risk.toFixed(2)]); tr.className = "click"; tr.onclick = () => openTrace(x.session); }
+  } catch (e) { $("msg").textContent = e.message; }
+}
+$("go").onclick = () => { token = $("tok").value.trim(); try { sessionStorage.setItem("as_token", token); } catch (e) {} refresh(); };
+if (token) refresh();
+setInterval(() => { if (token) refresh(); }, 5000);
+</script>
+</body>
+</html>

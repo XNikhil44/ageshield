@@ -13,6 +13,8 @@ from pydantic import BaseModel
 
 from .audit import AuditLog
 from .firewall import Firewall
+from .dashboard.routes import build_router
+from .dashboard.store import ApprovalQueue
 from .policy import Policy
 
 
@@ -94,6 +96,7 @@ def create_app(firewall: Optional[Firewall] = None) -> FastAPI:
         ok, bad = AuditLog.verify(fw.audit.path)
         return {"ok": ok, "first_bad_line": bad}
 
+    app.include_router(build_router(fw.audit, ApprovalQueue()))
     return app
 
 
