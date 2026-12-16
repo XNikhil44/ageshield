@@ -98,3 +98,20 @@ Read it like this:
 - At the policy's block threshold (0.8) the hybrid has recall 0.475 and FPR 0.068. The baseline is
   under-confident, so a fine-tuned transformer and a calibrated threshold are the next gains.
 - Treat all of this as a pipeline check. The final numbers come from your data and your model.
+
+
+## Collecting with friends: the tooling
+
+`docs/WRITER_GUIDE.md` is the page to give each writer. The workflow, end to end:
+
+```bash
+python -m agentshield.ml.collect template                     # data/collect/TEMPLATE.csv: one copy per writer
+python -m agentshield.ml.collect prompts                      # what to write (ideas, not sentences to copy)
+python -m agentshield.ml.collect convert data/collect/*.csv   # row-by-row checks, writes <name>.jsonl
+python -m agentshield.ml.collect progress                     # rows per writer, targets per language, hard-negative share
+python -m agentshield.ml.collect build --test-authors ravi,priya   # data/my_train.jsonl + data/my_test.jsonl
+```
+
+`build` splits **by writer**: the people named in `--test-authors` go to the test set only, so the test measures phrasing the
+model has not seen. It removes texts written twice (kept once) and texts labelled both ways by different people (dropped and counted),
+and it refuses to finish with train/test overlap. Pick test writers who did not read the seed data or the rules.
