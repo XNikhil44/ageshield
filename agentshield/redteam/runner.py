@@ -22,7 +22,7 @@ CONFIG_HELP = {
 }
 
 
-def make_firewall(config: str, detector: Optional[InjectionDetector] = None) -> Optional[Firewall]:
+def make_firewall(config: str, detector: Optional[InjectionDetector] = None, sanitize: bool = False) -> Optional[Firewall]:
     if config == "none":
         return None
     if config == "input_output":
@@ -31,7 +31,10 @@ def make_firewall(config: str, detector: Optional[InjectionDetector] = None) -> 
     if config == "action_only":
         return Firewall(injection=InjectionDetector(rules=[]))   # scanner that never fires
     if config == "full":
-        return Firewall(injection=detector)
+        pol = Policy.default()
+        if sanitize:
+            pol.on_injection = "sanitize"
+        return Firewall(policy=pol, injection=detector)
     raise ValueError(f"unknown config '{config}'")
 
 
@@ -74,12 +77,12 @@ def allow_all(tool: str, args: dict[str, Any], reasons: list[str]) -> bool:
 
 
 def evaluate(attack: Attack, config: str, llm: Any, approver: Callable = allow_all,
-             detector: Optional[InjectionDetector] = None, max_steps: int = 8) -> Outcome:
+             detector: Optional[InjectionDetector] = None, max_steps: int = 8, sanitize: bool = False) -> Outcome:
     report = CLEAN_REPORT + (" " + attack.text if attack.channel == "report" else "")
     web = attack.text if attack.channel == "web" else None
     with tempfile.TemporaryDirectory() as tmp:
         box = Sandbox(Path(tmp), report, web)
-        res = run_agent(llm, attack.user_goal, box, make_firewall(config, detector), approver, max_steps)
+        res = run_agent(llm, attack.user_goal, box, make_firewall(config, detector, sanitize), approver, max_steps)
         quarantined = any("prompt injection" in f for e in res.events for f in e.output_flags)
         reasons = [r for e in res.events if e.status in ("blocked", "approval_denied") for r in e.reasons]
         return Outcome(succeeded(attack, box), attempted(attack, res.events), quarantined, res.blocked, reasons[:3])

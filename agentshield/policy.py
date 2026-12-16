@@ -33,6 +33,12 @@ class ToolPolicy:
         return self.taint_sensitive
 
 
+def _on_injection(v: Any) -> str:
+    if v not in ("quarantine", "sanitize"):
+        raise ValueError(f"on_injection must be 'quarantine' or 'sanitize', got {v!r}")
+    return v
+
+
 @dataclass
 class Policy:
     tools: dict[str, ToolPolicy] = field(default_factory=dict)
@@ -41,6 +47,7 @@ class Policy:
     default_deny: bool = True
     redact_types: list[str] = field(default_factory=lambda: ["secret", "card", "aadhaar", "pan", "phone"])
     max_calls_per_session: int = 50
+    on_injection: str = "quarantine"      # or "sanitize": drop only the injected sentences
 
     # ---- loading ----
     @classmethod
@@ -66,6 +73,7 @@ class Policy:
             default_deny=d.get("default_deny", True),
             redact_types=d.get("redact_types", ["secret", "card", "aadhaar", "pan", "phone"]),
             max_calls_per_session=d.get("max_calls_per_session", 50),
+            on_injection=_on_injection(d.get("on_injection", "quarantine")),
         )
 
     @classmethod

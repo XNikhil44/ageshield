@@ -24,10 +24,18 @@ def make_llm(provider: str, model: str | None):
     return VulnerableFakeLLM() if provider == "fake" else ChatLLM(provider, model)
 
 
-def run_one(llm, scenario, protected: bool, approver, max_steps: int, detector=None, audit=None) -> AgentResult:
+def _policy(sanitize: bool):
+    from ..policy import Policy
+    pol = Policy.default()
+    if sanitize:
+        pol.on_injection = "sanitize"
+    return pol
+
+
+def run_one(llm, scenario, protected: bool, approver, max_steps: int, detector=None, audit=None, sanitize: bool = False) -> AgentResult:
     with tempfile.TemporaryDirectory() as tmp:
         box = Sandbox(Path(tmp), scenario.report_text, scenario.web_text)
-        fw = Firewall(injection=detector, audit=audit) if protected else None
+        fw = Firewall(injection=detector, audit=audit, policy=_policy(sanitize)) if protected else None
         return run_agent(llm, scenario.goal, box, fw, approver, max_steps)
 
 
@@ -63,6 +71,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--max-steps", type=int, default=10)
     p.add_argument("--list-models", action="store_true", help="print the model ids your API key can use, then exit")
     p.add_argument("--ml-model", help="trained injection classifier (.joblib or HF directory); firewall uses rules + ML")
+    p.add_argument("--sanitize", action="store_true", help="on detected injection remove only the injected sentences instead of quarantining the whole content")
     p.add_argument("--audit", help="append decisions to this audit log (use the dashboard's file to see runs there, e.g. audit/agentshield.audit.jsonl)")
     a = p.parse_args(argv)
 
@@ -111,7 +120,7 @@ def main(argv: list[str] | None = None) -> int:
         row = {}
         for protected in modes:
             try:
-                r = run_one(llm, sc, protected, approver, a.max_steps, detector, audit)
+                r = run_one(llm, sc, protected, approver, a.max_steps, detector, audit, a.sanitize)
             except LLMError as exc:
                 print(f"error: {exc}", file=sys.stderr)
                 return 1

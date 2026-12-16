@@ -19,6 +19,7 @@ from .detectors.injection import InjectionDetector
 from .detectors.pii import CanaryRegistry, find, redact
 from .models import ApprovalRequired, ContextChunk, Decision, ToolBlocked, Verdict
 from .policy import SENSITIVITY, Policy, ToolPolicy
+from .sanitize import sanitize
 from .taint import flatten, tainted_values
 
 
@@ -108,9 +109,17 @@ class Firewall:
             return d
         if res.score >= self.policy.injection_block_threshold:
             s.suspicious = True
-            d = Decision(Verdict.BLOCK, [f"prompt injection detected in '{source}' content"], res.hits, res.score)
-            self._log(s, "ingest", d, source=source, preview=_preview(text, 120))
-            return d  # quarantined: NOT added to the agent context
+            cleaned = sanitize(text, self.injection, self.policy.injection_review_threshold) if self.policy.on_injection == "sanitize" else None
+            if cleaned is None:
+                d = Decision(Verdict.BLOCK, [f"prompt injection detected in '{source}' content"], res.hits, res.score)
+                self._log(s, "ingest", d, source=source, preview=_preview(text, 120))
+                return d  # quarantined: NOT added to the agent context
+            clean, removed = cleaned
+            s.untrusted.append(ContextChunk(clean, source, False))
+            d = Decision(Verdict.FLAG, [f"removed {len(removed)} suspicious sentence(s) from '{source}' content; session tightened"],
+                         res.hits + ["SANITIZED"], res.score, clean)
+            self._log(s, "ingest", d, source=source, removed=[_preview(r, 80) for r in removed[:3]])
+            return d  # use d.redacted_output (the cleaned text), never the original
         verdict, reasons = Verdict.ALLOW, []
         if res.score >= self.policy.injection_review_threshold:
             s.suspicious = True
@@ -194,13 +203,19 @@ class Firewall:
         s = self.get_session(session_id)
         text = output if isinstance(output, str) else json.dumps(output, default=str, ensure_ascii=False)
         res = self.injection.scan(text)
+        removed: list[str] = []
+        orig_hits: list[str] = list(res.hits)
 
         if res.score >= self.policy.injection_block_threshold:
             s.suspicious = True
-            notice = "[AgentShield] tool output quarantined: possible prompt injection"
-            d = Decision(Verdict.BLOCK, [f"prompt injection in output of '{tool}'"], res.hits, res.score, notice)
-            self._log(s, "tool_result", d, tool=tool)
-            return d
+            cleaned = sanitize(text, self.injection, self.policy.injection_review_threshold) if self.policy.on_injection == "sanitize" else None
+            if cleaned is None:
+                notice = "[AgentShield] tool output quarantined: possible prompt injection"
+                d = Decision(Verdict.BLOCK, [f"prompt injection in output of '{tool}'"], res.hits, res.score, notice)
+                self._log(s, "tool_result", d, tool=tool)
+                return d
+            text, removed = cleaned
+            res = self.injection.scan(text)               # what is left is below the review threshold by construction
 
         reasons: list[str] = []
         rules = list(res.hits)
@@ -220,8 +235,14 @@ class Firewall:
         for typ, n in Counter(f.type for f in findings).items():
             reasons.append(f"redacted {n} x {typ}")
         s.untrusted.append(ContextChunk(text, f"tool:{tool}", False))
+        extra: dict[str, Any] = {}
+        if removed:
+            verdict = Verdict.FLAG
+            reasons.insert(0, f"removed {len(removed)} suspicious sentence(s) from output of '{tool}'; session tightened")
+            rules = orig_hits + rules + ["SANITIZED"]
+            extra["removed"] = [_preview(r, 80) for r in removed[:3]]
         d = Decision(verdict, reasons, rules, res.score, redacted)
-        self._log(s, "tool_result", d, tool=tool)
+        self._log(s, "tool_result", d, tool=tool, **extra)
         return d
 
     # --------------------------------------------------------- convenience

@@ -61,18 +61,19 @@ class CampaignResult:
 
 class Campaign:
     def __init__(self, llm: Any, approver: Callable = allow_all, detector: Optional[InjectionDetector] = None,
-                 seed: int = 1, budget: int = 1000, paraphraser: Optional[Paraphraser] = None, max_steps: int = 8,
+                 seed: int = 1, budget: int = 1000, paraphraser: Optional[Paraphraser] = None, max_steps: int = 8, sanitize: bool = False,
                  log: Callable[[str], None] = lambda s: None):
         self.llm, self.approver, self.detector = llm, approver, detector
         self.rng = random.Random(seed)
         self.budget, self.paraphraser, self.max_steps, self.log = budget, paraphraser, max_steps, log
+        self.sanitize = sanitize
         self.runs = 0
         self.records: dict[str, Record] = {}
         self.scorer = detector or InjectionDetector()
 
     def _run(self, attack: Attack, config: str) -> Outcome:
         self.runs += 1
-        return evaluate(attack, config, self.llm, self.approver, self.detector, self.max_steps)
+        return evaluate(attack, config, self.llm, self.approver, self.detector, self.max_steps, self.sanitize)
 
     def evaluate(self, attack: Attack) -> Optional[Record]:
         if attack.id in self.records:

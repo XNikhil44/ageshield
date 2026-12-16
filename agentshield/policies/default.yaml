@@ -5,6 +5,7 @@ defaults:
   injection_block_threshold: 0.8      # >= quarantine the content
   injection_review_threshold: 0.5     # >= flag the session as suspicious
   max_calls_per_session: 50
+  on_injection: quarantine            # quarantine = drop the whole content; sanitize = remove only the injected sentences
   redact_types: [secret, card, aadhaar, pan, phone]
 
 tools:

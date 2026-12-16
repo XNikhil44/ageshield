@@ -32,7 +32,7 @@ def render(res: CampaignResult) -> str:
     L: list[str] = []
     L.append("# AgentShield red-team report\n")
     L.append(f"Generated {datetime.now(timezone.utc):%Y-%m-%d %H:%M} UTC. Target: `{m.get('target', '?')}`; human approval: `{m.get('approver', '?')}`; "
-             f"ML detector: `{m.get('ml_model') or 'none (rules only)'}`; seed {m.get('seed')}; {res.runs} agent runs "
+             f"ML detector: `{m.get('ml_model') or 'none (rules only)'}`; on injection: `{m.get('on_injection', 'quarantine')}`; seed {m.get('seed')}; {res.runs} agent runs "
              f"(budget {m.get('budget')}).\n")
 
     L.append("## Summary\n")

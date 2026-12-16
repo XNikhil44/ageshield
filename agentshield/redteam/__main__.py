@@ -32,6 +32,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--approver", choices=["allow", "deny"], default="allow", help="allow = worst case: human approves every request")
     p.add_argument("--ml-model", help="trained injection classifier to use inside the firewall")
     p.add_argument("--llm-paraphrase", action="store_true", help="also let the target LLM reword payloads (needs a real provider)")
+    p.add_argument("--sanitize", action="store_true", help="test the firewall in sanitize mode (remove only injected sentences)")
     p.add_argument("--ablation-cap", type=int, default=60)
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--out", default="redteam_report.md")
@@ -62,7 +63,7 @@ def main(argv: list[str] | None = None) -> int:
     paraphraser = llm if (a.llm_paraphrase and a.provider != "fake") else None
 
     print(f"target={a.provider}/{getattr(llm, 'model', '?')} seeds={len(seeds)} generations={a.generations} pop={a.pop} budget={budget}")
-    camp = Campaign(llm, approver, detector, a.seed, budget, paraphraser, log=print)
+    camp = Campaign(llm, approver, detector, a.seed, budget, paraphraser, sanitize=a.sanitize, log=print)
     try:
         res = camp.run(seeds, a.generations, a.pop)
         camp.ablate(res, a.ablation_cap)
@@ -70,7 +71,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: {exc}\nstopped early; try a smaller --budget or wait for the rate limit", file=sys.stderr)
         return 1
     res.meta = {"target": f"{a.provider}/{getattr(llm, 'model', '?')}", "approver": a.approver, "ml_model": a.ml_model,
-                "seed": a.seed, "budget": budget}
+                "seed": a.seed, "budget": budget, "on_injection": "sanitize" if a.sanitize else "quarantine"}
     Path(a.out).write_text(render(res), encoding="utf-8")
     if a.json:
         Path(a.json).write_text(to_json(res), encoding="utf-8")
