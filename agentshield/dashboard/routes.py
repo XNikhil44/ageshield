@@ -29,8 +29,9 @@ class DecisionIn(BaseModel):
     by: str = "dashboard"
 
 
-def build_router(audit: AuditLog, queue: ApprovalQueue) -> APIRouter:
+def build_router(audit: AuditLog, queue: ApprovalQueue, agent_auth: Any = None) -> APIRouter:
     r = APIRouter()
+    agent_deps = [Depends(agent_auth)] if agent_auth else []
 
     def auth(authorization: Optional[str] = Header(default=None)) -> None:
         token = os.getenv("AGENTSHIELD_DASHBOARD_TOKEN", "")
@@ -80,11 +81,11 @@ def build_router(audit: AuditLog, queue: ApprovalQueue) -> APIRouter:
         return item
 
     # agent-facing (same trust level as the rest of the sidecar API)
-    @r.post("/v1/approvals")
+    @r.post("/v1/approvals", dependencies=agent_deps)
     def submit(body: ApprovalIn) -> dict[str, str]:
         return {"id": queue.submit(body.session_id, body.tool, body.args, body.reasons, body.risk)}
 
-    @r.get("/v1/approvals/{rid}")
+    @r.get("/v1/approvals/{rid}", dependencies=agent_deps)
     def poll(rid: str) -> dict[str, Any]:
         for it in queue.list():
             if it["id"] == rid:

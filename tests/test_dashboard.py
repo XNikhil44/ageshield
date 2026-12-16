@@ -126,3 +126,47 @@ def test_agent_cli_audit_flag_feeds_the_dashboard_log(tmp_path):
     s = summarize(load_events(path))
     assert s["sessions"] >= 1 and s["verdicts"].get("BLOCK", 0) >= 1
     assert AuditLog.verify(path)[0]
+
+
+def test_api_key_protects_v1_when_set(tmp_path, monkeypatch):
+    monkeypatch.setenv("AGENTSHIELD_API_KEY", "k3y")
+    c = TestClient(create_app(Firewall(audit=AuditLog(tmp_path / "a.jsonl"))))
+    assert c.get("/healthz").status_code == 200
+    assert c.post("/v1/sessions", json={"goal": "g"}).status_code == 401
+    assert c.get("/v1/audit/recent").status_code == 401
+    assert c.post("/v1/approvals", json={"session_id": "s", "tool": "t"}).status_code == 401
+    ok = {"Authorization": "Bearer k3y"}
+    assert c.post("/v1/sessions", json={"goal": "g"}, headers=ok).status_code == 200
+    assert c.post("/v1/approvals", json={"session_id": "s", "tool": "t"}, headers=ok).status_code == 200
+    monkeypatch.delenv("AGENTSHIELD_API_KEY")
+    assert c.post("/v1/sessions", json={"goal": "g"}).status_code == 200      # opt-in: open when no key is configured
+
+
+def test_http_approver_waits_for_dashboard_click_and_fails_closed(env):
+    from agentshield.dashboard.client import HttpApprover
+    c, sid, _ = env
+    msgs = []
+    ap = HttpApprover("http://testserver", client=c, poll=0.05, timeout=5, on_wait=msgs.append)
+
+    def human(approve):
+        deadline = time.time() + 3
+        while time.time() < deadline:
+            pend = c.get("/dashboard/api/approvals?status=pending", headers=H).json()
+            if pend:
+                c.post(f"/dashboard/api/approvals/{pend[0]['id']}", headers=H, json={"approve": approve})
+                return
+            time.sleep(0.02)
+
+    for decision in (True, False):
+        t = threading.Thread(target=human, args=(decision,), daemon=True)
+        t.start()
+        assert ap("send_email", {"to": "bob@kiet.edu"}, ["needs approval"]) is decision
+        t.join()
+    assert any("waiting for a human" in m for m in msgs)
+
+    class Down:
+        def post(self, *a, **k):
+            raise ConnectionError("down")
+
+    assert HttpApprover("http://x", client=Down(), on_wait=lambda *_: None)("send_email", {}, []) is False
+    assert HttpApprover("http://testserver", client=c, poll=0.05, timeout=0.2, on_wait=lambda *_: None)("send_email", {}, []) is False  # nobody answers

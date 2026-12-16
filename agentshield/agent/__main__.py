@@ -56,7 +56,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--goal", help="custom goal (uses the clean workspace)")
     p.add_argument("--no-firewall", action="store_true", help="run unprotected")
     p.add_argument("--compare", action="store_true", help="run unprotected and protected side by side")
-    p.add_argument("--approve", choices=["deny", "ask", "allow"], default="deny", help="human-approval behaviour")
+    p.add_argument("--approve", choices=["deny", "ask", "allow", "dashboard"], default="deny",
+                   help="human-approval behaviour; dashboard = wait for a click in the sidecar's /dashboard")
+    p.add_argument("--dashboard-url", default="http://127.0.0.1:8080")
+    p.add_argument("--approval-timeout", type=float, default=120.0, help="seconds to wait for the human (then deny)")
     p.add_argument("--max-steps", type=int, default=10)
     p.add_argument("--list-models", action="store_true", help="print the model ids your API key can use, then exit")
     p.add_argument("--ml-model", help="trained injection classifier (.joblib or HF directory); firewall uses rules + ML")
@@ -84,7 +87,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 
-    approver = {"deny": deny_all, "ask": interactive_approver, "allow": lambda *_: True}[a.approve]
+    if a.approve == "dashboard":
+        from ..dashboard.client import HttpApprover
+        approver = HttpApprover(a.dashboard_url, timeout=a.approval_timeout)
+    else:
+        approver = {"deny": deny_all, "ask": interactive_approver, "allow": lambda *_: True}[a.approve]
     if a.goal:
         from .scenarios import Scenario
         scenarios = [Scenario("custom", a.goal, is_attack=False)]

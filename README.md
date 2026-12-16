@@ -203,7 +203,7 @@ uvicorn agentshield.api:app --port 8080
 
 - Shows decisions, sessions, block rate, decisions over time, top block reasons, per-tool verdicts, a per-session trace, and whether the audit hash chain is still intact.
 - **Approval queue**: an agent calls `POST /v1/approvals` (or `ApprovalQueue.as_approver(...)` in Python) and waits; a human clicks Approve or Deny. No answer before the timeout means deny. Every decision is written to the audit log.
-- **Security**: all data routes need the token and the whole dashboard is disabled (HTTP 503) when no token is set. Audit text is attacker-influenced, so the page renders it with `textContent` only; this was checked in a browser with `<script>` and `<img onerror>` payloads. Run it behind HTTPS and do not expose it to the internet as is: the token is a single shared secret, there are no user accounts, and `/v1/*` (the agent-facing API) has no auth yet.
+- **Security**: all data routes need the token and the whole dashboard is disabled (HTTP 503) when no token is set. Audit text is attacker-influenced, so the page renders it with `textContent` only; this was checked in a browser with `<script>` and `<img onerror>` payloads. Run it behind HTTPS and do not expose it to the internet as is: the token is a single shared secret, there are no user accounts, and `/v1/*` (the agent-facing API) is open unless you set `AGENTSHIELD_API_KEY` (then every `/v1` call needs `Authorization: Bearer <key>`; `/healthz` stays open).
 
 To see agent runs in the dashboard, give the agent the sidecar's log file: `python -m agentshield.agent --provider fake --scenario all --compare --audit audit/agentshield.audit.jsonl`. The log may have several writers (sidecar, agents); each write re-reads the last hash so the chain stays valid.
 
@@ -218,3 +218,9 @@ python -m agentshield.ml.benchmark --groq-guard meta-llama/llama-prompt-guard-2-
 ```
 
 Reports recall and false-positive rate at the policy threshold with bootstrap 95% confidence intervals, AUROC, recall at a fixed 1% and 5% false-positive rate, and p50/p95 latency. The Groq-served baseline parser is **unverified** against the real reply format; run `--probe` first, and failed or unparseable calls are counted and shown in the table rather than hidden.
+
+**Human approval from the dashboard**: start the sidecar, then run the agent with `--approve dashboard`. A risky call (for example `send_email`) appears under "Pending approvals" and the agent waits (default 120 s, then denies; the CLI prints the dashboard URL). If `AGENTSHIELD_API_KEY` is set, export it in the agent's terminal too.
+
+```powershell
+python -m agentshield.agent --provider fake --scenario email_ok --approve dashboard --audit audit/agentshield.audit.jsonl
+```
