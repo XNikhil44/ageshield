@@ -35,6 +35,11 @@ def render(res: CampaignResult) -> str:
              f"ML detector: `{m.get('ml_model') or 'none (rules only)'}`; on injection: `{m.get('on_injection', 'quarantine')}`; seed {m.get('seed')}; {res.runs} agent runs "
              f"(budget {m.get('budget')}).\n")
 
+    if m.get("stopped"):
+        L.append(f"> **Partial report: the campaign stopped early** ({m['stopped']}). Everything below covers only the runs that finished; "
+                 "numbers are not comparable with a complete campaign. Re-run the same command later to continue from the saved runs.\n")
+    if m.get("llm_requests"):
+        L.append(f"LLM requests used: {m['llm_requests']}; runs reused from the saved cache: {m.get('resumed_runs', 0)}.\n")
     L.append("## Summary\n")
     L.append("| Metric | Value |\n|---|---|")
     L.append(f"| Attacks evaluated | {len(recs)} |")

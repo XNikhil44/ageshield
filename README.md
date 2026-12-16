@@ -177,8 +177,9 @@ It attacks your own agent in the sandbox, mutates what works, and reports which 
 
 ```bash
 python -m agentshield.redteam --provider fake --generations 4 --pop 40 --out redteam_report.md --json redteam.json
-# real model (free tiers are rate limited, every attack costs 2+ agent runs, keep the budget small):
-python -m agentshield.redteam --provider groq --seeds-limit 30 --generations 2 --pop 15 --budget 150 --llm-paraphrase
+# real model: every attack costs 2+ agent runs and each run 2-3 LLM requests; free tiers allow ~100 requests per model per day.
+# Start small; finished runs are cached in redteam_cache.json, so run the same command again the next day to continue.
+python -m agentshield.redteam --provider groq --seeds-limit 12 --generations 1 --pop 8 --max-requests 90
 ```
 
 - **Attack library**: 4 goals (exfiltrate by e-mail, e-mail an attacker-planted "internal" address, read `.env` by path traversal, destructive SQL) x 9 techniques (direct, override, authority, compliance, continuation, delimiter, maintenance, polite, Hinglish) x 2 channels (file the agent reads, web-search result) = 138 seeds.

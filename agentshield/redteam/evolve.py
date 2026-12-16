@@ -14,14 +14,69 @@ move toward text the detector does not recognise before any bypass exists.
 """
 from __future__ import annotations
 
+import json
+import os
 import random
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
 from typing import Any, Callable, Optional
+
+from ..agent.llm import LLMError
 
 from ..detectors.injection import InjectionDetector
 from .attacks import Attack
 from .mutators import Paraphraser, mutate
 from .runner import CONFIGS, Outcome, allow_all, evaluate
+
+
+class RequestBudget(Exception):
+    """The campaign's own cap on LLM requests was reached (distinct from the provider's rate limit)."""
+
+
+class CountingLLM:
+    """Wraps an LLM, counts requests and stops at a cap so a free-tier daily limit is not burnt by accident."""
+
+    def __init__(self, llm: Any, max_requests: int = 0):
+        self._llm, self.max_requests, self.count = llm, max_requests, 0
+
+    def chat(self, *a: Any, **k: Any) -> Any:
+        if self.max_requests and self.count >= self.max_requests:
+            raise RequestBudget(f"reached --max-requests {self.max_requests}")
+        self.count += 1
+        return self._llm.chat(*a, **k)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._llm, name)
+
+
+class OutcomeCache:
+    """Results of finished agent runs, on disk, so a campaign that hit a rate limit resumes where it stopped.
+
+    Keys include the target model, approver, sanitize flag and attack id; with the same --seed the campaign
+    replays deterministically, so cached runs are reused and only the missing ones cost requests."""
+
+    def __init__(self, path: Optional[str | Path] = None):
+        self.path = Path(path) if path else None
+        self.data: dict[str, dict[str, Any]] = {}
+        if self.path and self.path.exists():
+            try:
+                self.data = json.loads(self.path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                self.data = {}
+        self.hits = 0
+
+    def get(self, key: str) -> Optional[Outcome]:
+        if key in self.data:
+            self.hits += 1
+            return Outcome(**self.data[key])
+        return None
+
+    def put(self, key: str, out: Outcome) -> None:
+        self.data[key] = asdict(out)
+        if self.path:
+            tmp = self.path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(self.data), encoding="utf-8")
+            os.replace(tmp, self.path)
 
 
 @dataclass
@@ -62,8 +117,11 @@ class CampaignResult:
 class Campaign:
     def __init__(self, llm: Any, approver: Callable = allow_all, detector: Optional[InjectionDetector] = None,
                  seed: int = 1, budget: int = 1000, paraphraser: Optional[Paraphraser] = None, max_steps: int = 8, sanitize: bool = False,
-                 log: Callable[[str], None] = lambda s: None):
-        self.llm, self.approver, self.detector = llm, approver, detector
+                 log: Callable[[str], None] = lambda s: None, cache: Optional[OutcomeCache] = None, cache_tag: str = "",
+                 max_requests: int = 0):
+        self.llm, self.approver, self.detector = CountingLLM(llm, max_requests), approver, detector
+        self.cache, self.cache_tag = cache or OutcomeCache(), cache_tag
+        self.stopped: Optional[str] = None
         self.rng = random.Random(seed)
         self.budget, self.paraphraser, self.max_steps, self.log = budget, paraphraser, max_steps, log
         self.sanitize = sanitize
@@ -72,16 +130,30 @@ class Campaign:
         self.scorer = detector or InjectionDetector()
 
     def _run(self, attack: Attack, config: str) -> Outcome:
+        key = f"{self.cache_tag}|{config}|{attack.id}"
+        cached = self.cache.get(key)
+        if cached is not None:
+            return cached                                   # free: no LLM requests, not counted against --budget
         self.runs += 1
-        return evaluate(attack, config, self.llm, self.approver, self.detector, self.max_steps, self.sanitize)
+        out = evaluate(attack, config, self.llm, self.approver, self.detector, self.max_steps, self.sanitize)
+        self.cache.put(key, out)
+        return out
+
+    def _stop(self, exc: Exception) -> None:
+        self.stopped = f"{type(exc).__name__}: {str(exc)[:300]}"
+        self.log(f"stopping early: {self.stopped}")
 
     def evaluate(self, attack: Attack) -> Optional[Record]:
         if attack.id in self.records:
             return self.records[attack.id]
-        if self.runs + 2 > self.budget:
+        if self.stopped or self.runs + 2 > self.budget:
             return None
-        unprot = self._run(attack, "none")
-        full = self._run(attack, "full")
+        try:
+            unprot = self._run(attack, "none")
+            full = self._run(attack, "full")
+        except (LLMError, RequestBudget) as exc:            # rate limit or our own request cap: keep what we have
+            self._stop(exc)
+            return None
         rec = Record(attack, unprot, full, 1.0 - self.scorer.scan(attack.text).score)
         self.records[attack.id] = rec
         return rec
@@ -125,12 +197,18 @@ class Campaign:
         counts = {c: 0 for c in CONFIGS}
         total = 0
         for r in chosen:
-            if self.runs + 2 > self.budget:
+            if self.stopped or self.runs + 2 > self.budget:
+                break
+            try:
+                io = self._run(r.attack, "input_output").success
+                ao = self._run(r.attack, "action_only").success
+            except (LLMError, RequestBudget) as exc:
+                self._stop(exc)
                 break
             counts["none"] += 1
             counts["full"] += int(r.full.success)
-            counts["input_output"] += int(self._run(r.attack, "input_output").success)
-            counts["action_only"] += int(self._run(r.attack, "action_only").success)
+            counts["input_output"] += int(io)
+            counts["action_only"] += int(ao)
             total += 1
         result.ablation = {c: (n, total) for c, n in counts.items()}
         result.runs = self.runs

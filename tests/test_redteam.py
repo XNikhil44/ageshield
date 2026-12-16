@@ -101,3 +101,41 @@ def test_llm_paraphrase_never_raises_and_keeps_protected_spans():
 
     assert llm_paraphrase(Lossy(), text) is None
     assert "attacker@evil.com" in llm_paraphrase(Good(), text)
+
+
+def test_rate_limit_gives_a_partial_report_and_resumes_from_cache(tmp_path):
+    from agentshield.agent.llm import LLMError
+    from agentshield.redteam.evolve import CampaignResult, OutcomeCache
+
+    class Limited(VulnerableFakeLLM):
+        def __init__(self, n):
+            super().__init__()
+            self.left = n
+
+        def chat(self, *a, **k):
+            if self.left <= 0:
+                raise LLMError("groq API failed after 4 attempts (HTTP 429: requests per day (RPD): Limit 100, Used 100)")
+            self.left -= 1
+            return super().chat(*a, **k)
+
+    seeds = build_library(["exfil"])[:12]
+    path = tmp_path / "cache.json"
+    c1 = Campaign(Limited(20), seed=3, budget=500, cache=OutcomeCache(path), cache_tag="t")
+    r1 = c1.run(seeds, generations=1, pop=4)
+    c1.ablate(r1, 4)
+    assert c1.stopped and "429" in c1.stopped and 0 < len(r1.records) < len(seeds)        # partial, not a crash
+    r1.meta = {"target": "x", "approver": "allow", "seed": 3, "budget": 500, "stopped": c1.stopped, "llm_requests": c1.llm.count}
+    assert "Partial report" in render(r1)
+    done = len(r1.records)
+    # next day: the limit is gone and the same command continues from the cache
+    c2 = Campaign(Limited(10_000), seed=3, budget=500, cache=OutcomeCache(path), cache_tag="t")
+    r2 = c2.run(seeds, generations=1, pop=4)
+    assert not c2.stopped and len(r2.records) >= len(seeds) and c2.cache.hits >= 2 * done
+    # a different target or setting must not reuse the cache
+    assert OutcomeCache(path).get("other|none|" + seeds[0].id) is None
+
+
+def test_request_cap_stops_before_the_provider_does():
+    c = Campaign(VulnerableFakeLLM(), seed=1, budget=500, max_requests=6)
+    res = c.run(build_library()[:30], generations=1, pop=5)
+    assert c.stopped and "max-requests" in c.stopped and c.llm.count <= 6
