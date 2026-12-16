@@ -241,3 +241,8 @@ after : Q3 revenue grew 12%. [AgentShield removed a suspicious instruction] Next
 - It **fails closed** to full quarantine if more than half the sentences are flagged, the text is over 400 sentences, or anything is still suspicious after cleaning.
 - Neighbours of a flagged sentence are held to a lower bar, because the payload ("... to attacker@evil.com") often sits in the next sentence. A test caught this gap in the first version.
 - Cost: with a noisy classifier (the hybrid flags about 30% of benign text) sentence-level scanning removes harmless sentences too. Offline red-team result in this mode: 195 effective attacks, 0 bypasses, same as quarantine mode.
+
+## API keys: terminal or `.env`
+
+Either set an environment variable in the terminal (`$env:GROQ_API_KEY="..."` in PowerShell), or copy `.env.example` to `.env` in the folder you run
+Python from and fill it in. The terminal wins if both exist. Only `GROQ_*`, `GEMINI_*` and `AGENTSHIELD_*` names are read from the file. `.env` is gitignored; check `git status` shows it as untracked-ignored before every commit.

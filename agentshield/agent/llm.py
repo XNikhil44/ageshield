@@ -16,6 +16,10 @@ from typing import Any, Callable, Optional
 
 import httpx
 
+from ..envfile import load_env
+
+load_env()    # picks up GROQ_API_KEY / GEMINI_API_KEY from a .env file in the working directory
+
 PROVIDERS: dict[str, dict[str, str]] = {
     "groq": {
         "base_url": "https://api.groq.com/openai/v1",
