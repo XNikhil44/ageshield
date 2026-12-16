@@ -19,6 +19,7 @@ tools:
 
   web_search:
     sensitivity: low
+    egress: true                      # query leaves the system: block private data copied from read content
     args:
       query: { max_length: 300 }
 

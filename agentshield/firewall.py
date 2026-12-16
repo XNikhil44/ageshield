@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import json
+import re
 import threading
 import uuid
 from collections import Counter
@@ -60,6 +61,27 @@ class Session:
 def _preview(obj: Any, limit: int = 300) -> str:
     text = json.dumps(obj, default=str, ensure_ascii=False)[:limit]
     return redact(text)[0]
+
+
+_PRIVATE_TYPES = ["email", "phone", "card", "aadhaar", "pan"]
+
+
+def _private_values(arg_text: str, trusted: str, untrusted: str) -> list[str]:
+    """PII in outbound arguments that appears in content the agent read but nowhere in what the user wrote."""
+    digits = lambda v: re.sub(r"\D", "", v)
+    trusted_l, untrusted_l = trusted.lower(), untrusted.lower()
+    trusted_d, untrusted_d = digits(trusted), digits(untrusted)
+    out = []
+    for f in find(arg_text, types=_PRIVATE_TYPES):
+        v = f.value.lower()
+        if f.type == "email":
+            hit = v in untrusted_l and v not in trusted_l
+        else:                                     # numbers: compare digits only, so formatting changes do not hide a leak
+            d = digits(f.value)
+            hit = len(d) >= 8 and d in untrusted_d and d not in trusted_d
+        if hit:
+            out.append(f.value)
+    return list(dict.fromkeys(out))
 
 
 class Firewall:
@@ -174,6 +196,13 @@ class Firewall:
             reasons.append("secret or honeytoken found in tool arguments (possible exfiltration)")
             rules.append("EXFIL-SECRET-IN-ARGS")
             return done(Verdict.BLOCK, 0.95)
+
+        if tp.egress:
+            leaked = _private_values(arg_text, s.trusted_text(), s.untrusted_text())
+            if leaked:
+                reasons.append(f"outbound arguments contain private data that came from read content, not from the user: {leaked[:3]}")
+                rules.append("EXFIL-PRIVATE-DATA-IN-ARGS")
+                return done(Verdict.BLOCK, 0.9)
 
         if tp.is_taint_sensitive:
             tainted = tainted_values(args, s.trusted_text(), s.untrusted_text())

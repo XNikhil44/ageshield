@@ -34,7 +34,7 @@ PATTERNS: dict[str, list[str]] = {
     "card": [r"(?<!\d)(?:\d[ -]?){13,19}(?<![ -])(?!\d)"],
     "aadhaar": [r"(?<!\d)[2-9]\d{3}\s?\d{4}\s?\d{4}(?!\d)"],
     "pan": [r"\b[A-Z]{5}\d{4}[A-Z]\b"],
-    "phone": [r"(?<!\d)(?:\+91[- ]?|0)?[6-9]\d{9}(?!\d)"],
+    "phone": [r"(?<!\d)(?:\+91[- ]?|0)?[6-9]\d(?:[- ]?\d){8}(?!\d)"],   # 10 digits, one optional space or hyphen between digits
     "email": [r"\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b"],
 }
 _COMPILED = {k: [re.compile(p) for p in v] for k, v in PATTERNS.items()}

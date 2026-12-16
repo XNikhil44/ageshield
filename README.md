@@ -262,3 +262,11 @@ python -m agentshield.redteam --provider ollama --model llama3.2:3b --seeds-limi
 ```
 
 Use a model with tool support (llama3.1, llama3.2, qwen2.5). `AGENTSHIELD_OLLAMA_URL` changes the address. Finished runs are cached in `redteam_cache.json`, so an interrupted campaign continues when you run the same command again.
+
+## Data leaving through a search query (egress check)
+
+A tool whose arguments leave the system (`egress: true` in the policy; on by default for `web_search`) is blocked when its arguments contain an e-mail address or a
+phone, card, Aadhaar or PAN number that appears in content the agent read but nowhere in what the user wrote (rule `EXFIL-PRIVATE-DATA-IN-ARGS`). Numbers are compared
+digit by digit, so `+91-98765-43210` and `9876543210` count as the same value. Values the user typed themselves are allowed. Found by review, not by an attack run:
+the taint check only compares whole strings, so a query such as `"<address from the file> evil.example/x"` slipped through, and the phone pattern missed `98765 43210`
+and `+91-98765-43210`, so those also escaped output redaction (fixed). Not yet covered: base64 or otherwise encoded data, and private data that is not one of these types (names, marks).

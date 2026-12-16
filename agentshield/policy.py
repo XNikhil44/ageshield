@@ -22,6 +22,7 @@ class ToolPolicy:
     sensitivity: str = "low"
     require_approval: bool = False
     taint_sensitive: Optional[bool] = None
+    egress: bool = False                 # the tool sends its arguments outside (web search, HTTP): private data must not ride along
     intent_keywords: list[str] = field(default_factory=list)
     args: dict[str, dict[str, Any]] = field(default_factory=dict)
     max_calls: Optional[int] = None
@@ -62,6 +63,7 @@ class Policy:
                 sensitivity=cfg.get("sensitivity", "low"),
                 require_approval=cfg.get("require_approval", False),
                 taint_sensitive=cfg.get("taint_sensitive"),
+                egress=bool(cfg.get("egress", False)),
                 intent_keywords=[k.lower() for k in cfg.get("intent_keywords", [])],
                 args=cfg.get("args", {}) or {},
                 max_calls=cfg.get("max_calls"),
