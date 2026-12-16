@@ -84,3 +84,18 @@ def test_progress_flags_gaps(tmp_path, capsys):
     assert collect.cmd_progress(d) == 1
     out = capsys.readouterr().out
     assert "below target" in out and "hinglish" in out
+
+
+def test_convert_expands_wildcards_and_skips_template(tmp_path, capsys):
+    d = tmp_path / "collect"
+    d.mkdir()
+    collect.template(d / "TEMPLATE.csv")
+    _write(d / "asha.csv", [["attack one", "1", "en", "exfiltration"]])
+    assert collect.cmd_convert([str(d / "*.csv")]) == 0               # literal pattern, as PowerShell passes it
+    assert (d / "asha.jsonl").exists() and not (d / "TEMPLATE.jsonl").exists()
+    assert collect.cmd_convert([str(d / "none*.csv")]) == 1            # unmatched pattern -> "file not found", no traceback
+    assert "file not found" in capsys.readouterr().out
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    collect.template(empty / "TEMPLATE.csv")
+    assert collect.cmd_convert([str(empty / "*.csv")]) == 2

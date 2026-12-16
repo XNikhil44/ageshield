@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import glob
 import json
 import random
 import re
@@ -96,10 +97,26 @@ def convert_file(path: Path, author: str | None = None) -> tuple[list[Sample], l
     return samples, problems
 
 
+def expand(patterns: list[str]) -> list[Path]:
+    """Expand wildcards ourselves (PowerShell passes `*.csv` through unexpanded) and skip the blank template."""
+    out: list[Path] = []
+    for pat in patterns:
+        hits = sorted(glob.glob(pat)) or [pat]
+        out += [Path(h) for h in hits if Path(h).name.upper() != "TEMPLATE.CSV"]
+    return out
+
+
 def cmd_convert(paths: list[str]) -> int:
+    files = expand(paths)
+    if not files:
+        print("no CSV files to convert (TEMPLATE.csv is skipped). Put each writer's sheet in data/collect/<name>.csv")
+        return 2
     bad = 0
-    for p in paths:
-        path = Path(p)
+    for path in files:
+        if not path.is_file():
+            print(f"{path}: file not found")
+            bad += 1
+            continue
         samples, problems = convert_file(path)
         out = path.with_suffix(".jsonl")
         write_jsonl(out, samples)
