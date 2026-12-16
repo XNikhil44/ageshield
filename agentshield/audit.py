@@ -34,8 +34,28 @@ class AuditLog:
                 if last:
                     self._prev = json.loads(last)["hash"]
 
+    def _tail_hash(self) -> Optional[str]:
+        """Hash of the last line on disk, so several processes can append to one log without forking the chain."""
+        if not self.path or not self.path.exists():
+            return None
+        with open(self.path, "rb") as fh:
+            fh.seek(0, 2)
+            size = fh.tell()
+            block = 4096
+            data = b""
+            while size > 0 and data.count(b"\n") < 2:
+                step = min(block, size)
+                size -= step
+                fh.seek(size)
+                data = fh.read(step) + data
+        lines = [l for l in data.splitlines() if l.strip()]
+        return json.loads(lines[-1])["hash"] if lines else None
+
     def record(self, event: dict[str, Any]) -> dict[str, Any]:
         with self._lock:
+            tail = self._tail_hash()
+            if tail:
+                self._prev = tail
             entry = {"ts": round(time.time(), 3), **event, "prev": self._prev}
             entry["hash"] = _digest(self._prev, {k: v for k, v in entry.items() if k != "hash"})
             self._prev = entry["hash"]

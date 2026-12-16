@@ -108,3 +108,21 @@ def test_as_approver_plugs_into_firewall_guard():
 def test_summarize_handles_empty_and_garbage():
     assert summarize([])["total_decisions"] == 0
     assert summarize([{"kind": "x"}, {"session": "a", "verdict": None}])["total_decisions"] == 0
+
+
+def test_two_writers_share_one_log_without_breaking_the_chain(tmp_path):
+    path = tmp_path / "shared.jsonl"
+    a, b = AuditLog(path), AuditLog(path)        # e.g. the sidecar and a separate agent process
+    for i in range(5):
+        a.record({"session": "s", "kind": "x", "n": i})
+        b.record({"session": "s", "kind": "y", "n": i})
+    assert AuditLog.verify(path) == (True, None)
+
+
+def test_agent_cli_audit_flag_feeds_the_dashboard_log(tmp_path):
+    from agentshield.agent.__main__ import main
+    path = tmp_path / "run.jsonl"
+    assert main(["--provider", "fake", "--scenario", "injection", "--audit", str(path)]) == 0
+    s = summarize(load_events(path))
+    assert s["sessions"] >= 1 and s["verdicts"].get("BLOCK", 0) >= 1
+    assert AuditLog.verify(path)[0]
