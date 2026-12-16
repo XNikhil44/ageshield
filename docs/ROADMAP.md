@@ -25,3 +25,16 @@ Estimate for a team of 1 to 2 students working part time next to classes: about 
 - **Scope**: if time runs short, cut the dashboard (Phase 5) first; phases 1 to 4 and 6 are the core story: attack, detect, block, measure.
 - **Dataset quality**: the benchmark is only convincing if samples are labelled independently of the rules. Ask a friend to write attacks without seeing the rules.
 - **LLM cost**: use a free tier or a local model for the red-team loop and cache results.
+
+## Status on 2026-12-17
+
+**Built and tested (174 tests):** firewall core, LangGraph agent (Groq, Gemini, Ollama, offline fake), ML pipeline and Colab notebook, red-team agent with ablation and resumable cache, dashboard with approval queue, benchmark harness, dataset collection tooling, sanitize mode, egress check, project report.
+
+**Needs the owner, not code:**
+1. Hand-written Hinglish/English dataset (`docs/WRITER_GUIDE.md`, `python -m agentshield.ml.collect ...`): 300+ attacks and 300+ benign per language, at least 40% hard negatives, test writers held out.
+2. Colab T4 training of XLM-RoBERTa (`notebooks/train_colab.ipynb`) on that data, then the benchmark with `--model`.
+3. A real-model red-team result that shows a non-trivial unprotected attack rate (needs a more gullible local model, e.g. `qwen2.5:1.5b`); strong models mostly ignore the planted injections.
+4. Llama Prompt Guard 2 baseline: run `--probe` first because the reply parser is unverified.
+5. Replace the placeholder numbers in the report with the real ones from 1 to 4.
+
+**Not built (be explicit about these in the report):** LLM-based intent judge, MCP proxy, per-user dashboard accounts and API auth beyond a shared key, multi-turn and multimodal attacks, encoded-data egress, comparison with Llama Guard, NeMo Guardrails and LLM Guard.
