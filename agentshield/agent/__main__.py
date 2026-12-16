@@ -88,7 +88,7 @@ def main(argv: list[str] | None = None) -> int:
         llm = make_llm(a.provider, a.model)
         if a.list_models:
             if a.provider == "fake":
-                print("error: --list-models needs --provider groq or gemini", file=sys.stderr)
+                print("error: --list-models needs a real provider (groq, gemini or ollama)", file=sys.stderr)
                 return 2
             print("\n".join(llm.list_models()))
             return 0

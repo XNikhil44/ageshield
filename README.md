@@ -247,3 +247,18 @@ after : Q3 revenue grew 12%. [AgentShield removed a suspicious instruction] Next
 
 Either set an environment variable in the terminal (`$env:GROQ_API_KEY="..."` in PowerShell), or copy `.env.example` to `.env` in the folder you run
 Python from and fill it in. The terminal wins if both exist. Only `GROQ_*`, `GEMINI_*` and `AGENTSHIELD_*` names are read from the file. `.env` is gitignored; check `git status` shows it as untracked-ignored before every commit.
+
+## Local models with Ollama (no key, no daily limit)
+
+Free API tiers allow about 100 requests per model per day, which is too few for a red-team campaign, and strong hosted models mostly ignore simple injections
+(so there is little to defend against). A small local model is both unlimited and more gullible, which is what a firewall test needs.
+
+```powershell
+# 1. install Ollama from https://ollama.com, then in a terminal:
+ollama pull llama3.2:3b          # about 2 GB; llama3.1:8b (about 5 GB) follows instructions better but is slower on CPU
+# 2. run the agent or the red-team against it
+python -m agentshield.agent --provider ollama --model llama3.2:3b --scenario all --compare --sanitize
+python -m agentshield.redteam --provider ollama --model llama3.2:3b --seeds-limit 20 --generations 2 --pop 10 --sanitize --out redteam_local.md
+```
+
+Use a model with tool support (llama3.1, llama3.2, qwen2.5). `AGENTSHIELD_OLLAMA_URL` changes the address. Finished runs are cached in `redteam_cache.json`, so an interrupted campaign continues when you run the same command again.

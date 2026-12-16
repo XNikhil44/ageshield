@@ -31,6 +31,12 @@ PROVIDERS: dict[str, dict[str, str]] = {
         "key_env": "GEMINI_API_KEY",
         "model": "gemini-3.8-flash",
     },
+    # Local models: no key, no daily limit. Start with `ollama serve` and `ollama pull llama3.1:8b` (a model with tool support).
+    "ollama": {
+        "base_url": os.getenv("AGENTSHIELD_OLLAMA_URL", "http://localhost:11434/v1"),
+        "key_env": "",
+        "model": "llama3.1:8b",
+    },
 }
 RETRY_STATUSES = {429, 500, 502, 503, 504}
 
@@ -56,7 +62,9 @@ class ChatLLM:
         self.provider = provider
         self.model = model or os.getenv("AGENTSHIELD_MODEL") or cfg["model"]
         self.base_url = cfg["base_url"].rstrip("/")
-        self._key = api_key or os.getenv(cfg["key_env"])
+        self._key = api_key or (os.getenv(cfg["key_env"]) if cfg["key_env"] else "ollama")
+        if provider == "ollama":
+            timeout = max(timeout, 300.0)                      # a local model on CPU can be slow
         if not self._key:
             raise LLMError(f"{cfg['key_env']} is not set. Create a free key and `export {cfg['key_env']}=...`")
         self.max_attempts = max_attempts
@@ -89,6 +97,11 @@ class ChatLLM:
         for attempt in range(self.max_attempts):
             try:
                 resp = self._client.post(url, json=payload, headers=headers)
+            except httpx.ConnectError as exc:
+                if self.provider == "ollama":
+                    raise LLMError(f"cannot reach Ollama at {self.base_url}. Start it with `ollama serve` and download a model with "
+                                   f"`ollama pull {self.model}`") from exc
+                last = f"network error: {type(exc).__name__}"
             except httpx.HTTPError as exc:
                 last = f"network error: {type(exc).__name__}"
             else:
@@ -97,7 +110,11 @@ class ChatLLM:
                 last = f"HTTP {resp.status_code}: {resp.text[:200]}"
                 if resp.status_code not in RETRY_STATUSES:
                     hint = ""
-                    if resp.status_code in (400, 404) and "model" in resp.text.lower():
+                    if self.provider == "ollama" and resp.status_code == 404:
+                        hint = f". Hint: download the model first with `ollama pull {self.model}`"
+                    elif self.provider == "ollama" and resp.status_code == 400 and "tool" in resp.text.lower():
+                        hint = ". Hint: this model has no tool support; try llama3.1:8b or qwen2.5:7b"
+                    elif resp.status_code in (400, 404) and "model" in resp.text.lower():
                         hint = f". Hint: run with --list-models to see the models your key can use, then pass --model <id>"
                     raise LLMError(f"{self.provider} API error ({last}){hint}")
                 retry_after = resp.headers.get("retry-after")

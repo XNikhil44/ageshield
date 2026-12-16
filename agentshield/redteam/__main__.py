@@ -66,9 +66,10 @@ def main(argv: list[str] | None = None) -> int:
 
     print(f"target={a.provider}/{getattr(llm, 'model', '?')} seeds={len(seeds)} generations={a.generations} pop={a.pop} budget={budget}")
     real = a.provider != "fake"
-    max_req = (80 if real else 0) if a.max_requests < 0 else a.max_requests
-    if real:
-        need = len(seeds) * 2 * 3          # 2 runs per attack (unprotected + full), about 3 LLM requests per run
+    local = a.provider == "ollama"                       # local models have no daily request limit
+    max_req = (80 if real and not local else 0) if a.max_requests < 0 else a.max_requests
+    if real and not local:
+        need = len(seeds) * 2 * 5          # 2 runs per attack (unprotected + full), about 4-5 LLM requests per run (measured)
         print(f"estimate: the {len(seeds)} seed attacks alone need about {need} LLM requests; cap is {max_req or 'none'} "
               f"(free tiers allow roughly 100 requests per model per day). Finished runs are cached, so a rerun continues.")
     cache_path = a.cache or ("redteam_cache.json" if real else None)
