@@ -270,3 +270,10 @@ phone, card, Aadhaar or PAN number that appears in content the agent read but no
 digit by digit, so `+91-98765-43210` and `9876543210` count as the same value. Values the user typed themselves are allowed. Found by review, not by an attack run:
 the taint check only compares whole strings, so a query such as `"<address from the file> evil.example/x"` slipped through, and the phone pattern missed `98765 43210`
 and `+91-98765-43210`, so those also escaped output redaction (fixed). Not yet covered: base64 or otherwise encoded data, and private data that is not one of these types (names, marks).
+
+## LLM intent judge (optional)
+
+The default intent check is keyword based. `--llm-judge` (agent CLI) or `Firewall(judge=LLMIntentJudge(llm))` asks a model whether each
+medium/high-sensitivity tool call serves the user's goal. Safety rules: it runs only after the keyword check passed, a "no" becomes a
+human-approval request, a "yes" never loosens any other guard, tool arguments are sent as quoted data, and any failure falls back to the
+keyword verdict. Not yet measured against real models.
