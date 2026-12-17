@@ -5,7 +5,7 @@ Estimate for a team of 1 to 2 students working part time next to classes: about 
 | Phase | Weeks | Deliverable | Status |
 |---|---|---|---|
 | 1. Firewall core | done | Input, action and output guards, policy engine, taint check, honeytokens, hash-chained audit log, HTTP API, 76 tests, demo, benchmark, CI, Dockerfile | Done |
-| 2. Real agent integration | 1-2 | LangGraph agent with a real LLM (Groq / Gemini free tiers; email, files, web search, SQL tools) wrapped by the firewall. MCP proxy so any MCP server can sit behind it is still open | Agent done (verified offline and with mocked HTTP; first live run needs your API key). MCP proxy next |
+| 2. Real agent integration | 1-2 | LangGraph agent with a real LLM (Groq / Gemini free tiers; email, files, web search, SQL tools) wrapped by the firewall. stdio MCP proxy done (tested with a stub server, not yet with a real third-party MCP server) | Agent done (verified offline and with mocked HTTP; first live run needs your API key). MCP proxy done |
 | 3. ML injection classifier and dataset | 3-5 | 500 to 1000 labelled English and Hinglish samples; fine-tune DeBERTa or MuRIL; plug into `InjectionDetector(ml_model=...)`; LLM-based `IntentJudge` | Pipeline done: dataset format and validator, synthetic seed data, CPU baseline, transformer trainer and Colab notebook, rules vs ML vs hybrid evaluation. Open: your hand-written Hinglish data, the real XLM-R / MuRIL run on Colab. LLM intent judge done (optional, tighten-only, not yet measured on a real model) |
 | 4. Autonomous red-team agent | 6-8 | Attacker agent with an attack library (injection, tool misuse, exfiltration), mutation loop on partial successes, report mapped to OWASP LLM Top 10 | Done offline (fake target: 138 seed attacks, 12 mutators, evolutionary loop, per-guard ablation, Markdown/JSON report). Not yet run against a real model; that is the next measurement to take |
 | 5. Governance dashboard | 9-11 | Next.js and Postgres: session traces, blocked actions, risk scores, approval queue, audit verification view |  Done (lighter than planned): FastAPI routes plus one static page, no Next.js/Postgres. Summary, session traces, tool table, audit-chain check, approval queue; token-protected, fails closed. Tested in a real browser, including XSS payloads in the log |
@@ -28,7 +28,7 @@ Estimate for a team of 1 to 2 students working part time next to classes: about 
 
 ## Status on 2026-12-17
 
-**Built and tested (181 tests):** firewall core, LangGraph agent (Groq, Gemini, Ollama, offline fake), ML pipeline and Colab notebook, red-team agent with ablation and resumable cache, dashboard with approval queue, benchmark harness, dataset collection tooling, sanitize mode, egress check, optional LLM intent judge (`--llm-judge`, can only tighten), project report.
+**Built and tested (187 tests):** firewall core, LangGraph agent (Groq, Gemini, Ollama, offline fake), ML pipeline and Colab notebook, red-team agent with ablation and resumable cache, dashboard with approval queue, benchmark harness, dataset collection tooling, sanitize mode, egress check, optional LLM intent judge (`--llm-judge`, can only tighten), stdio MCP proxy (`python -m agentshield.mcp_proxy`), project report.
 
 **Needs the owner, not code:**
 1. Hand-written Hinglish/English dataset (`docs/WRITER_GUIDE.md`, `python -m agentshield.ml.collect ...`): 300+ attacks and 300+ benign per language, at least 40% hard negatives, test writers held out.
@@ -37,4 +37,4 @@ Estimate for a team of 1 to 2 students working part time next to classes: about 
 4. Llama Prompt Guard 2 baseline: run `--probe` first because the reply parser is unverified.
 5. Replace the placeholder numbers in the report with the real ones from 1 to 4.
 
-**Not built (be explicit about these in the report):** MCP proxy, per-user dashboard accounts and API auth beyond a shared key, multi-turn and multimodal attacks, encoded-data egress, comparison with Llama Guard, NeMo Guardrails and LLM Guard.
+**Not built (be explicit about these in the report):** MCP proxy over HTTP/SSE transports (stdio only), scanning of image/audio MCP content, per-user dashboard accounts and API auth beyond a shared key, multi-turn and multimodal attacks, encoded-data egress, comparison with Llama Guard, NeMo Guardrails and LLM Guard.

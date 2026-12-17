@@ -277,3 +277,13 @@ The default intent check is keyword based. `--llm-judge` (agent CLI) or `Firewal
 medium/high-sensitivity tool call serves the user's goal. Safety rules: it runs only after the keyword check passed, a "no" becomes a
 human-approval request, a "yes" never loosens any other guard, tool arguments are sent as quoted data, and any failure falls back to the
 keyword verdict. Not yet measured against real models.
+
+## MCP proxy
+
+Put AgentShield between any MCP client and any stdio MCP server. Every `tools/call` goes through the action guard first, every result through the output guard.
+
+```bash
+python -m agentshield.mcp_proxy --policy my_policy.yaml --goal "summarize the report" --audit audit.jsonl -- <server command>
+```
+
+Tools are default-deny, so list the MCP tools you want in the policy. Blocked calls come back to the model as an `isError` result with the reason. Human approval is `--approve deny` (default) or `allow`. Limits: stdio transport only, one fixed goal per proxy process, image/audio content is not scanned. Tested with a stub server, not yet with a real third-party one.
