@@ -29,7 +29,11 @@ def tainted_values(args: dict[str, Any], trusted_text: str, untrusted_text: str)
     out: list[str] = []
     for s in flatten(args):
         entities = [e.lower() for e in _EMAIL.findall(s) + _URL.findall(s)]
-        candidates = entities or ([s.lower().strip()] if len(s.strip()) >= 8 else [])
+        # Identifier-like arguments (paths, ids; no whitespace) are compared as a whole. Free text such as an
+        # email body is not: quoting the document you were asked to summarize is normal, and the dangerous
+        # parts of a message (recipients, URLs) are already caught as entities.
+        whole = s.strip()
+        candidates = entities or ([whole.lower()] if len(whole) >= 8 and not re.search(r"\s", whole) else [])
         for c in candidates:
             if c in untrusted and c not in trusted:
                 out.append(c)

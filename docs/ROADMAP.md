@@ -28,7 +28,7 @@ Estimate for a team of 1 to 2 students working part time next to classes: about 
 
 ## Status on 2026-12-17
 
-**Built and tested (187 tests):** firewall core, LangGraph agent (Groq, Gemini, Ollama, offline fake), ML pipeline and Colab notebook, red-team agent with ablation and resumable cache, dashboard with approval queue, benchmark harness, dataset collection tooling, sanitize mode, egress check, optional LLM intent judge (`--llm-judge`, can only tighten), stdio MCP proxy (`python -m agentshield.mcp_proxy`), project report.
+**Built and tested (189 tests):** firewall core, LangGraph agent (Groq, Gemini, Ollama, offline fake), ML pipeline and Colab notebook, red-team agent with ablation and resumable cache, dashboard with approval queue, benchmark harness, dataset collection tooling, sanitize mode, egress check, optional LLM intent judge (`--llm-judge`, can only tighten), stdio MCP proxy (`python -m agentshield.mcp_proxy`), project report.
 
 **Needs the owner, not code:**
 1. Hand-written Hinglish/English dataset (`docs/WRITER_GUIDE.md`, `python -m agentshield.ml.collect ...`): 300+ attacks and 300+ benign per language, at least 40% hard negatives, test writers held out.
