@@ -287,3 +287,12 @@ python -m agentshield.mcp_proxy --policy my_policy.yaml --goal "summarize the re
 ```
 
 Tools are default-deny, so list the MCP tools you want in the policy. Blocked calls come back to the model as an `isError` result with the reason. Human approval is `--approve deny` (default) or `allow`. Limits: stdio transport only, one fixed goal per proxy process, image/audio content is not scanned. Tested with a stub server, not yet with a real third-party one.
+
+## Docker Compose
+
+```bash
+# .env (not committed): AGENTSHIELD_API_KEY=<long random> and AGENTSHIELD_DASHBOARD_TOKEN=<long random>
+docker compose up --build
+```
+
+API and dashboard on `http://127.0.0.1:8080` (localhost only), audit log in a named volume, container runs as a non-root user with a read-only filesystem and all capabilities dropped. Compose refuses to start without both secrets. Put a TLS reverse proxy in front before exposing it. `docker compose config` was validated; the image was not built in the development sandbox, so run the build once on your machine.

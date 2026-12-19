@@ -1,0 +1,24 @@
+# docker compose up --build
+# Secrets come from a local .env file (never commit it): AGENTSHIELD_API_KEY, AGENTSHIELD_DASHBOARD_TOKEN
+services:
+  agentshield:
+    build: .
+    ports:
+      - "127.0.0.1:8080:8080"        # localhost only; put a TLS reverse proxy in front before exposing it
+    environment:
+      AGENTSHIELD_API_KEY: ${AGENTSHIELD_API_KEY:?set AGENTSHIELD_API_KEY in .env}
+      AGENTSHIELD_DASHBOARD_TOKEN: ${AGENTSHIELD_DASHBOARD_TOKEN:?set AGENTSHIELD_DASHBOARD_TOKEN in .env}
+      AGENTSHIELD_AUDIT: /data/agentshield.audit.jsonl
+      # AGENTSHIELD_POLICY: /config/policy.yaml
+      # AGENTSHIELD_ML_MODEL: /models/xlmr-injection
+    volumes:
+      - audit-data:/data
+      # - ./my_policy.yaml:/config/policy.yaml:ro
+      # - ./models/xlmr-injection:/models/xlmr-injection:ro
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+volumes:
+  audit-data:

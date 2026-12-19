@@ -1,0 +1,9 @@
+.git
+.env
+*.jsonl
+__pycache__
+*.pyc
+models
+data
+audit
+redteam_cache.json
